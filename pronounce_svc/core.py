@@ -28,6 +28,11 @@ HEADERS = {
 
 os.makedirs(AUDIO_DIR, exist_ok=True)
 
+# 批量预取时若 dictionaryapi.dev 音频 CDN 长期不可用，可设 SKIP_NATIVE_AUDIO=1
+# 直接走有道 TTS 兜底，把预取速度从 ~5s/词 提升到 ~1.5s/词。
+# 在线按需接口（server）默认不加此变量，仍优先原生发音。
+SKIP_NATIVE_AUDIO = os.environ.get("SKIP_NATIVE_AUDIO") == "1"
+
 
 # ---------------- 缓存（SQLite） ----------------
 def _conn():
@@ -138,34 +143,35 @@ def fetch_from_api(word, prefer="auto", timeout=20):
     phonetic = None
     native_audio = None
 
-    try:
-        r = requests.get(
-            f"{API_BASE}/{quote(word)}", headers=HEADERS, timeout=timeout
-        )
-        if r.status_code == 200:
-            entries = r.json() if isinstance(r.json(), list) else []
-            for entry in entries:
-                if entry.get("phonetic"):
-                    phonetic = entry.get("phonetic")
-                    break
-            candidates = []
-            for entry in entries:
-                for p in entry.get("phonetics", []) or []:
-                    a = p.get("audio")
-                    if a:
-                        candidates.append((_accent_rank(a, prefer), a))
-            candidates.sort(key=lambda x: x[0])
-            for _, a in candidates[:3]:
-                au = a if not a.startswith("//") else "https:" + a
-                try:
-                    ar = requests.get(au, headers=HEADERS, timeout=8)
-                    if ar.status_code == 200 and len(ar.content) > 200:
-                        native_audio = ar.content
+    if not SKIP_NATIVE_AUDIO:
+        try:
+            r = requests.get(
+                f"{API_BASE}/{quote(word)}", headers=HEADERS, timeout=timeout
+            )
+            if r.status_code == 200:
+                entries = r.json() if isinstance(r.json(), list) else []
+                for entry in entries:
+                    if entry.get("phonetic"):
+                        phonetic = entry.get("phonetic")
                         break
-                except Exception:
-                    pass
-    except Exception as e:  # noqa
-        print("[warn] dict meta failed:", word, e)
+                candidates = []
+                for entry in entries:
+                    for p in entry.get("phonetics", []) or []:
+                        a = p.get("audio")
+                        if a:
+                            candidates.append((_accent_rank(a, prefer), a))
+                candidates.sort(key=lambda x: x[0])
+                for _, a in candidates[:3]:
+                    au = a if not a.startswith("//") else "https:" + a
+                    try:
+                        ar = requests.get(au, headers=HEADERS, timeout=8)
+                        if ar.status_code == 200 and len(ar.content) > 200:
+                            native_audio = ar.content
+                            break
+                    except Exception:
+                        pass
+        except Exception as e:  # noqa
+            print("[warn] dict meta failed:", word, e)
 
     # 音标兜底：bundled 词库自带音标（无需联网）
     if phonetic is None:
