@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+*.egg-info/
+.env
+
+# Runtime data / caches (audio is fetched at runtime, never committed)
+/data/
+*.db
+
+# Audio files — NEVER commit audio (fetched at runtime, cached in docker volume)
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.aac
+*.flac
+*.opus
+
+# Build artifacts / transfer bundles
+*.bundle
+*.tar.gz

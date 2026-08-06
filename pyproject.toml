@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pronounce-svc"
+version = "0.1.0"
+description = "单词发音共用模块：词库加载 + 音标/音频拉取缓存 + FastAPI 服务"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "requests",
+]
+
+[project.scripts]
+pronounce-svc = "pronounce_svc.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pronounce_svc*"]
+
+[tool.setuptools.package-data]
+pronounce_svc = ["dicts/*.json"]

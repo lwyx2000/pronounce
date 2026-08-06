@@ -1,0 +1,986 @@
+[
+ {
+  "name": "excuse me",
+  "trans": [
+   "打扰一下 / 原谅我"
+  ]
+ },
+ {
+  "name": "yes",
+  "trans": [
+   "是的"
+  ]
+ },
+ {
+  "name": "handbag",
+  "trans": [
+   "手提包"
+  ]
+ },
+ {
+  "name": "pardon",
+  "trans": [
+   "请再说一遍"
+  ]
+ },
+ {
+  "name": "it",
+  "trans": [
+   "它"
+  ]
+ },
+ {
+  "name": "thank you",
+  "trans": [
+   "谢谢你"
+  ]
+ },
+ {
+  "name": "very much",
+  "trans": [
+   "非常"
+  ]
+ },
+ {
+  "name": "pen",
+  "trans": [
+   "钢笔"
+  ]
+ },
+ {
+  "name": "pencil",
+  "trans": [
+   "铅笔"
+  ]
+ },
+ {
+  "name": "book",
+  "trans": [
+   "书"
+  ]
+ },
+ {
+  "name": "watch",
+  "trans": [
+   "手表"
+  ]
+ },
+ {
+  "name": "coat",
+  "trans": [
+   "外套"
+  ]
+ },
+ {
+  "name": "dress",
+  "trans": [
+   "连衣裙"
+  ]
+ },
+ {
+  "name": "skirt",
+  "trans": [
+   "短裙"
+  ]
+ },
+ {
+  "name": "shirt",
+  "trans": [
+   "衬衫"
+  ]
+ },
+ {
+  "name": "car",
+  "trans": [
+   "汽车"
+  ]
+ },
+ {
+  "name": "house",
+  "trans": [
+   "房子"
+  ]
+ },
+ {
+  "name": "umbrella",
+  "trans": [
+   "雨伞"
+  ]
+ },
+ {
+  "name": "please",
+  "trans": [
+   "请"
+  ]
+ },
+ {
+  "name": "here",
+  "trans": [
+   "这里 / 给"
+  ]
+ },
+ {
+  "name": "my",
+  "trans": [
+   "我的"
+  ]
+ },
+ {
+  "name": "ticket",
+  "trans": [
+   "票"
+  ]
+ },
+ {
+  "name": "number",
+  "trans": [
+   "号码"
+  ]
+ },
+ {
+  "name": "five",
+  "trans": [
+   "五"
+  ]
+ },
+ {
+  "name": "sorry",
+  "trans": [
+   "抱歉"
+  ]
+ },
+ {
+  "name": "sir",
+  "trans": [
+   "先生"
+  ]
+ },
+ {
+  "name": "suit",
+  "trans": [
+   "西装"
+  ]
+ },
+ {
+  "name": "school",
+  "trans": [
+   "学校"
+  ]
+ },
+ {
+  "name": "teacher",
+  "trans": [
+   "老师"
+  ]
+ },
+ {
+  "name": "son",
+  "trans": [
+   "儿子"
+  ]
+ },
+ {
+  "name": "daughter",
+  "trans": [
+   "女儿"
+  ]
+ },
+ {
+  "name": "good morning",
+  "trans": [
+   "早上好"
+  ]
+ },
+ {
+  "name": "mr.",
+  "trans": [
+   "先生"
+  ]
+ },
+ {
+  "name": "miss",
+  "trans": [
+   "小姐"
+  ]
+ },
+ {
+  "name": "new",
+  "trans": [
+   "新的"
+  ]
+ },
+ {
+  "name": "student",
+  "trans": [
+   "学生"
+  ]
+ },
+ {
+  "name": "french",
+  "trans": [
+   "法国人 / 法语"
+  ]
+ },
+ {
+  "name": "german",
+  "trans": [
+   "德国人 / 德语"
+  ]
+ },
+ {
+  "name": "korean",
+  "trans": [
+   "韩国人 / 韩语"
+  ]
+ },
+ {
+  "name": "japanese",
+  "trans": [
+   "日本人 / 日语"
+  ]
+ },
+ {
+  "name": "chinese",
+  "trans": [
+   "中国人 / 中文"
+  ]
+ },
+ {
+  "name": "too",
+  "trans": [
+   "也"
+  ]
+ },
+ {
+  "name": "make",
+  "trans": [
+   "牌子 / 制造"
+  ]
+ },
+ {
+  "name": "italian",
+  "trans": [
+   "意大利的"
+  ]
+ },
+ {
+  "name": "english",
+  "trans": [
+   "英国的"
+  ]
+ },
+ {
+  "name": "american",
+  "trans": [
+   "美国的"
+  ]
+ },
+ {
+  "name": "i am",
+  "trans": [
+   "我是"
+  ]
+ },
+ {
+  "name": "are",
+  "trans": [
+   "是（复数 / 你）"
+  ]
+ },
+ {
+  "name": "name",
+  "trans": [
+   "名字"
+  ]
+ },
+ {
+  "name": "nationality",
+  "trans": [
+   "国籍"
+  ]
+ },
+ {
+  "name": "job",
+  "trans": [
+   "工作"
+  ]
+ },
+ {
+  "name": "engineer",
+  "trans": [
+   "工程师"
+  ]
+ },
+ {
+  "name": "taxi driver",
+  "trans": [
+   "出租车司机"
+  ]
+ },
+ {
+  "name": "policeman",
+  "trans": [
+   "警察"
+  ]
+ },
+ {
+  "name": "hairdresser",
+  "trans": [
+   "理发师"
+  ]
+ },
+ {
+  "name": "housewife",
+  "trans": [
+   "家庭主妇"
+  ]
+ },
+ {
+  "name": "air hostess",
+  "trans": [
+   "空姐"
+  ]
+ },
+ {
+  "name": "policewoman",
+  "trans": [
+   "女警察"
+  ]
+ },
+ {
+  "name": "postman",
+  "trans": [
+   "邮递员"
+  ]
+ },
+ {
+  "name": "nurse",
+  "trans": [
+   "护士"
+  ]
+ },
+ {
+  "name": "mechanic",
+  "trans": [
+   "机械师"
+  ]
+ },
+ {
+  "name": "barber",
+  "trans": [
+   "理发师（男）"
+  ]
+ },
+ {
+  "name": "hello",
+  "trans": [
+   "你好"
+  ]
+ },
+ {
+  "name": "hi",
+  "trans": [
+   "嗨"
+  ]
+ },
+ {
+  "name": "how",
+  "trans": [
+   "怎样"
+  ]
+ },
+ {
+  "name": "well",
+  "trans": [
+   "好（身体）"
+  ]
+ },
+ {
+  "name": "fine",
+  "trans": [
+   "很好"
+  ]
+ },
+ {
+  "name": "thanks",
+  "trans": [
+   "谢谢"
+  ]
+ },
+ {
+  "name": "good-bye",
+  "trans": [
+   "再见"
+  ]
+ },
+ {
+  "name": "thin",
+  "trans": [
+   "瘦的"
+  ]
+ },
+ {
+  "name": "fat",
+  "trans": [
+   "胖的"
+  ]
+ },
+ {
+  "name": "tall",
+  "trans": [
+   "高的"
+  ]
+ },
+ {
+  "name": "short",
+  "trans": [
+   "矮的 / 短的"
+  ]
+ },
+ {
+  "name": "hot",
+  "trans": [
+   "热的"
+  ]
+ },
+ {
+  "name": "cold",
+  "trans": [
+   "冷的"
+  ]
+ },
+ {
+  "name": "look",
+  "trans": [
+   "看"
+  ]
+ },
+ {
+  "name": "dirty",
+  "trans": [
+   "脏的"
+  ]
+ },
+ {
+  "name": "clean",
+  "trans": [
+   "干净的"
+  ]
+ },
+ {
+  "name": "old",
+  "trans": [
+   "老的 / 旧的"
+  ]
+ },
+ {
+  "name": "young",
+  "trans": [
+   "年轻的"
+  ]
+ },
+ {
+  "name": "busy",
+  "trans": [
+   "忙碌的"
+  ]
+ },
+ {
+  "name": "lazy",
+  "trans": [
+   "懒惰的"
+  ]
+ },
+ {
+  "name": "whose",
+  "trans": [
+   "谁的"
+  ]
+ },
+ {
+  "name": "blue",
+  "trans": [
+   "蓝色的"
+  ]
+ },
+ {
+  "name": "perhaps",
+  "trans": [
+   "也许"
+  ]
+ },
+ {
+  "name": "white",
+  "trans": [
+   "白色的"
+  ]
+ },
+ {
+  "name": "father",
+  "trans": [
+   "父亲"
+  ]
+ },
+ {
+  "name": "mother",
+  "trans": [
+   "母亲"
+  ]
+ },
+ {
+  "name": "sister",
+  "trans": [
+   "姐妹"
+  ]
+ },
+ {
+  "name": "brother",
+  "trans": [
+   "兄弟"
+  ]
+ },
+ {
+  "name": "his",
+  "trans": [
+   "他的"
+  ]
+ },
+ {
+  "name": "her",
+  "trans": [
+   "她的"
+  ]
+ },
+ {
+  "name": "blouse",
+  "trans": [
+   "女式衬衫"
+  ]
+ },
+ {
+  "name": "tie",
+  "trans": [
+   "领带"
+  ]
+ },
+ {
+  "name": "catch",
+  "trans": [
+   "抓住"
+  ]
+ },
+ {
+  "name": "colour",
+  "trans": [
+   "颜色"
+  ]
+ },
+ {
+  "name": "green",
+  "trans": [
+   "绿色的"
+  ]
+ },
+ {
+  "name": "upstairs",
+  "trans": [
+   "楼上"
+  ]
+ },
+ {
+  "name": "smart",
+  "trans": [
+   "聪明的 / 漂亮的"
+  ]
+ },
+ {
+  "name": "hat",
+  "trans": [
+   "帽子"
+  ]
+ },
+ {
+  "name": "same",
+  "trans": [
+   "相同的"
+  ]
+ },
+ {
+  "name": "lovely",
+  "trans": [
+   "可爱的"
+  ]
+ },
+ {
+  "name": "grey",
+  "trans": [
+   "灰色的"
+  ]
+ },
+ {
+  "name": "yellow",
+  "trans": [
+   "黄色的"
+  ]
+ },
+ {
+  "name": "red",
+  "trans": [
+   "红色的"
+  ]
+ },
+ {
+  "name": "brown",
+  "trans": [
+   "棕色的"
+  ]
+ },
+ {
+  "name": "orange",
+  "trans": [
+   "橙色的"
+  ]
+ },
+ {
+  "name": "case",
+  "trans": [
+   "箱子 / 盒子"
+  ]
+ },
+ {
+  "name": "carpet",
+  "trans": [
+   "地毯"
+  ]
+ },
+ {
+  "name": "passport",
+  "trans": [
+   "护照"
+  ]
+ },
+ {
+  "name": "swedish",
+  "trans": [
+   "瑞典人 / 瑞典的"
+  ]
+ },
+ {
+  "name": "russian",
+  "trans": [
+   "俄国人 / 俄语"
+  ]
+ },
+ {
+  "name": "spanish",
+  "trans": [
+   "西班牙人 / 西班牙语"
+  ]
+ },
+ {
+  "name": "customs",
+  "trans": [
+   "海关"
+  ]
+ },
+ {
+  "name": "officer",
+  "trans": [
+   "官员"
+  ]
+ },
+ {
+  "name": "friend",
+  "trans": [
+   "朋友"
+  ]
+ },
+ {
+  "name": "australian",
+  "trans": [
+   "澳大利亚人"
+  ]
+ },
+ {
+  "name": "austrian",
+  "trans": [
+   "奥地利人"
+  ]
+ },
+ {
+  "name": "turkish",
+  "trans": [
+   "土耳其人 / 土耳其语"
+  ]
+ },
+ {
+  "name": "employee",
+  "trans": [
+   "雇员"
+  ]
+ },
+ {
+  "name": "hard-working",
+  "trans": [
+   "勤勉的"
+  ]
+ },
+ {
+  "name": "sales rep",
+  "trans": [
+   "推销员"
+  ]
+ },
+ {
+  "name": "office",
+  "trans": [
+   "办公室"
+  ]
+ },
+ {
+  "name": "assistant",
+  "trans": [
+   "助手"
+  ]
+ },
+ {
+  "name": "man",
+  "trans": [
+   "男人"
+  ]
+ },
+ {
+  "name": "woman",
+  "trans": [
+   "女人"
+  ]
+ },
+ {
+  "name": "meet",
+  "trans": [
+   "遇见"
+  ]
+ },
+ {
+  "name": "operator",
+  "trans": [
+   "操作员"
+  ]
+ },
+ {
+  "name": "matter",
+  "trans": [
+   "事情 / 麻烦"
+  ]
+ },
+ {
+  "name": "tired",
+  "trans": [
+   "累的"
+  ]
+ },
+ {
+  "name": "thirsty",
+  "trans": [
+   "渴的"
+  ]
+ },
+ {
+  "name": "sit down",
+  "trans": [
+   "坐下"
+  ]
+ },
+ {
+  "name": "glass",
+  "trans": [
+   "玻璃杯"
+  ]
+ },
+ {
+  "name": "water",
+  "trans": [
+   "水"
+  ]
+ },
+ {
+  "name": "bottle",
+  "trans": [
+   "瓶子"
+  ]
+ },
+ {
+  "name": "boy",
+  "trans": [
+   "男孩"
+  ]
+ },
+ {
+  "name": "look at",
+  "trans": [
+   "看"
+  ]
+ },
+ {
+  "name": "them",
+  "trans": [
+   "他们（宾格）"
+  ]
+ },
+ {
+  "name": "which",
+  "trans": [
+   "哪一个"
+  ]
+ },
+ {
+  "name": "desk",
+  "trans": [
+   "书桌"
+  ]
+ },
+ {
+  "name": "on",
+  "trans": [
+   "在……上面"
+  ]
+ },
+ {
+  "name": "shelf",
+  "trans": [
+   "架子"
+  ]
+ },
+ {
+  "name": "table",
+  "trans": [
+   "桌子"
+  ]
+ },
+ {
+  "name": "plate",
+  "trans": [
+   "盘子"
+  ]
+ },
+ {
+  "name": "cup",
+  "trans": [
+   "杯子"
+  ]
+ },
+ {
+  "name": "give",
+  "trans": [
+   "给"
+  ]
+ },
+ {
+  "name": "some",
+  "trans": [
+   "一些"
+  ]
+ },
+ {
+  "name": "glasses",
+  "trans": [
+   "玻璃杯（复数）"
+  ]
+ },
+ {
+  "name": "ones",
+  "trans": [
+   "那些（替代复数名词）"
+  ]
+ },
+ {
+  "name": "box",
+  "trans": [
+   "盒子"
+  ]
+ },
+ {
+  "name": "knife",
+  "trans": [
+   "刀"
+  ]
+ },
+ {
+  "name": "fork",
+  "trans": [
+   "叉子"
+  ]
+ },
+ {
+  "name": "these",
+  "trans": [
+   "这些"
+  ]
+ },
+ {
+  "name": "those",
+  "trans": [
+   "那些"
+  ]
+ },
+ {
+  "name": "here you are",
+  "trans": [
+   "给你"
+  ]
+ },
+ {
+  "name": "television",
+  "trans": [
+   "电视机"
+  ]
+ },
+ {
+  "name": "magazine",
+  "trans": [
+   "杂志"
+  ]
+ },
+ {
+  "name": "newspaper",
+  "trans": [
+   "报纸"
+  ]
+ },
+ {
+  "name": "cupboard",
+  "trans": [
+   "橱柜"
+  ]
+ },
+ {
+  "name": "find",
+  "trans": [
+   "找到"
+  ]
+ },
+ {
+  "name": "floor",
+  "trans": [
+   "地板"
+  ]
+ },
+ {
+  "name": "dressing table",
+  "trans": [
+   "梳妆台"
+  ]
+ },
+ {
+  "name": "stereo",
+  "trans": [
+   "音响"
+  ]
+ },
+ {
+  "name": "cigarette",
+  "trans": [
+   "香烟"
+  ]
+ }
+]

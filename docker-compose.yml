@@ -1,0 +1,12 @@
+services:
+  pronounce:
+    build: .
+    container_name: pronounce-svc
+    ports:
+      - "8099:8000"
+    volumes:
+      - pronounce_data:/data
+    restart: unless-stopped
+
+volumes:
+  pronounce_data:
