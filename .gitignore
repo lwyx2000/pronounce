@@ -22,3 +22,6 @@ __pycache__/
 # Build artifacts / transfer bundles
 *.bundle
 *.tar.gz
+
+# Local audio backup (mirror of the docker volume, never commit)
+audio_backup/

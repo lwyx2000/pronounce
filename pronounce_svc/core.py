@@ -32,6 +32,7 @@ os.makedirs(AUDIO_DIR, exist_ok=True)
 # ---------------- 缓存（SQLite） ----------------
 def _conn():
     c = sqlite3.connect(DB_PATH)
+    c.execute("PRAGMA busy_timeout=5000")  # 并发写入（prefetch 与在线服务）等待而非报错
     c.execute(
         "CREATE TABLE IF NOT EXISTS words("
         "word TEXT PRIMARY KEY, phonetic TEXT, audio_file TEXT, "
@@ -50,14 +51,17 @@ def lookup_cache(word):
 
 
 def save_cache(word, phonetic, audio_file, accent):
-    c = _conn()
-    c.execute(
-        "INSERT OR REPLACE INTO words VALUES(?,?,?,?,?)",
-        (word, phonetic, audio_file, accent,
-         datetime.now(timezone.utc).isoformat()),
-    )
-    c.commit()
-    c.close()
+    try:
+        c = _conn()
+        c.execute(
+            "INSERT OR REPLACE INTO words VALUES(?,?,?,?,?)",
+            (word, phonetic, audio_file, accent,
+             datetime.now(timezone.utc).isoformat()),
+        )
+        c.commit()
+        c.close()
+    except Exception as e:  # noqa
+        print("[warn] save_cache failed:", word, e)
 
 
 def cached_audio_count():
