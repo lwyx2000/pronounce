@@ -66,25 +66,28 @@ python -m pronounce_svc.seed --source dicts --accent uk
 [RealKai42/qwerty-learner](https://github.com/RealKai42/qwerty-learner) 的
 `public/dicts/` 下载任意 `*.json` 放进 `pronounce_svc/dicts/` 即可，重启服务生效。
 
-## 4. 部署到 53 服务器（:8099）
+## 4. 部署（Codeup + Jenkins → 53 :8099）
+
+代码托管在 `git@codeup.aliyun.com:601d027657a5c7b95a42cb0c/english_api.git`，
+由 Jenkins 作业 **english-api-deploy**（Jenkins UI: `http://192.168.3.53:8082`，
+53 上 Jenkins 容器映射宿主 `:8082`）自动拉取并部署到 53。
 
 ```bash
-# 本机打包并传到 53
-cd pronounce-svc
-tar czf /tmp/pronounce-svc.tar.gz --exclude=__pycache__ --exclude=*.pyc -C . .
-scp /tmp/pronounce-svc.tar.gz sos@192.168.3.53:/home/sos/apps/
+# 本地改完代码后提交并推送到 Codeup（本机无 Codeup SSH 权限，走 53 中继）
+git add -A && git commit -m "..." && git bundle create english_api.bundle master
+scp english_api.bundle sos@192.168.3.53:/tmp/
+# 在 53 上：git clone english_api.git 后 git fetch bundle 再 push origin --all
 
-# 53 上
-ssh sos@192.168.3.53
-mkdir -p /home/sos/apps/pronounce-svc && cd /home/sos/apps/pronounce-svc
-tar xzf /home/sos/apps/pronounce-svc.tar.gz
-cd /home/sos/apps/pronounce-svc
-docker compose up -d --build
-# 验证
-curl localhost:8099/api/health
+# 触发部署：Jenkins 作业 english-api-deploy（参数 GIT_BRANCH，默认 master）
+# 该作业 SSH 到 sos@192.168.3.53 执行 /home/sos/deploy_english_api.sh：
+#   git clone english_api.git -> /home/sos/apps/english_api
+#   docker compose -p pronounce-svc down   （复用端口 8099 + 音频卷 pronounce-svc_pronounce_data）
+#   COMPOSE_PROJECT_NAME=pronounce-svc docker compose up -d --build
 ```
 
-`pronounce_data` 命名卷持久化音频缓存，重建容器不丢。
+`pronounce-svc_pronounce_data` 命名卷持久化音频缓存，重建容器不丢。
+
+> 手动部署（应急）：在 53 上直接 `bash /home/sos/deploy_english_api.sh` 即可，无需 Jenkins。
 
 ## 目录结构
 
