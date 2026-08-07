@@ -13,6 +13,7 @@
 """
 import json
 import os
+import re
 from typing import Dict, List, Optional
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +81,55 @@ def _load_file(path: str, translations: Dict[str, str],
                 translations[w] = tr
 
 
+# ---------------------------------------------------------------------------
+# 键归一化：把源词库里的「别名/变体/畸形键」拆成规范单词，
+# 使翻译查得到、批量预取能取到单条发音（dictionaryapi.dev 对整串别名取不到音频）。
+# ---------------------------------------------------------------------------
+# 已知畸形键（解析瑕疵）：旧键 -> (新键, 新释义 or None 保留原释义)
+_KEY_FIXES: Dict[str, tuple] = {
+    '"false"': ("false", None),
+    "regardlessof": ("regardless of", None),
+    "vperiodically": ("periodically", "adv. 周期性地；偶尔；定期地（regularly）"),
+}
+
+_SPLIT_RE = re.compile(r"[/\\]")
+_PAREN_RE = re.compile(r"^([^(]+)\(([^)]+)\)$")
+
+
+def _normalize_keys(translations: Dict[str, str]) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for k, v in translations.items():
+        # 1) 已知畸形键
+        if k in _KEY_FIXES:
+            nk, nv = _KEY_FIXES[k]
+            out[nk] = nv if nv is not None else v
+            continue
+        # 2) 括号变体 word(spelling) -> word, spelling
+        if "(" in k and ")" in k:
+            m = _PAREN_RE.match(k)
+            if m:
+                a = m.group(1).strip().lower()
+                b = m.group(2).strip().lower()
+                if a:
+                    out[a] = v
+                if b:
+                    out.setdefault(b, v)
+                continue
+        # 3) 斜杠/反斜杠别名 a/b/c -> a, b, c
+        if _SPLIT_RE.search(k):
+            for part in _SPLIT_RE.split(k):
+                p = part.strip().lower()
+                if p:
+                    out.setdefault(p, v)
+            continue
+        out[k] = v
+    # 末遍：确保畸形键修正的释义覆盖（避免被后加载的同词释义冲掉）
+    for _old, (_nk, _nv) in _KEY_FIXES.items():
+        if _nv is not None:
+            out[_nk] = _nv
+    return out
+
+
 def _build():
     translations: Dict[str, str] = {}
     phonetics: Dict[str, dict] = {}
@@ -94,7 +144,7 @@ def _build():
     for f in last:
         _load_file(os.path.join(DICTS_DIR, f), translations, phonetics,
                    override=True)
-    return translations, phonetics
+    return _normalize_keys(translations), phonetics
 
 
 TRANSLATIONS, PHONETICS = _build()
