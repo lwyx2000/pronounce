@@ -92,7 +92,7 @@ _KEY_FIXES: Dict[str, tuple] = {
     "vperiodically": ("periodically", "adv. 周期性地；偶尔；定期地（regularly）"),
 }
 
-_SPLIT_RE = re.compile(r"[/\\]")
+_SPLIT_RE = re.compile(r"[/\\,]")
 _PAREN_RE = re.compile(r"^([^(]+)\(([^)]+)\)$")
 
 
@@ -113,7 +113,14 @@ def _normalize_keys(translations: Dict[str, str]) -> Dict[str, str]:
                 if a:
                     out[a] = v
                 if b:
-                    out.setdefault(b, v)
+                    # 括号内可能仍是别名/逗号串（如 be (am, is, are)），继续拆分
+                    if _SPLIT_RE.search(b):
+                        for part in _SPLIT_RE.split(b):
+                            p = part.strip().lower()
+                            if p:
+                                out.setdefault(p, v)
+                    else:
+                        out.setdefault(b, v)
                 continue
         # 3) 斜杠/反斜杠别名 a/b/c -> a, b, c
         if _SPLIT_RE.search(k):
