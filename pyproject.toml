@@ -13,6 +13,8 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "requests",
+    "sherpa-onnx>=1.13,<3",
+    "soundfile",
 ]
 
 [project.scripts]

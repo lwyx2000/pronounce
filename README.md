@@ -5,9 +5,10 @@
 
 ## 特性
 
-- **离线词库**：内置 11 份 Qwerty Learner 主流英语考试词库（CET4/6、GRE、TOEFL、
-  IELTS、考研、GMAT、4000/3000 词等）+ xgn_study 课程词库，合计约 3 万+ 英文单词的
-  中文释义与音标，**无需联网即可返回释义与音标**。
+- **离线词库**：内置 25 份 Qwerty Learner 主流英语考试词库 —— 四六级/考研、托福/雅思/
+  GRE/GMAT、4000/3000 词、**中考/高考、人教 PEP 小学/初中/高中、剑桥 KET/PET**
+  + xgn_study 课程词库，合计 1.4 万+ 去重词条的中文释义与音标，
+  **无需联网即可返回释义与音标**（KET/PET 无本地音标，发音走在线兜底）。
 - **音频**：音标优先 dictionaryapi.dev 原生录音；失败自动回退有道 TTS（keyless，稳定）。
 - **缓存**：SQLite 缓存已拉取的音标/音频，断点续传，避免重复请求。
 - **可扩展**：往 `pronounce_svc/dicts/` 丢一个 `{name, trans, ukphone?, usphone?}`
@@ -45,12 +46,14 @@ pronounce-svc serve --host 0.0.0.0 --port 8000
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/pronounce?word=hello&accent=uk` | 音标 + 音频URL + 中文释义 |
-| GET | `/api/words?q=wat` | 本地词库模糊搜索（前端联想） |
-| GET | `/api/dicts` | 已加载词库清单 |
+| GET | `/api/pronounce?word=hello&accent=uk` | 音标 + 音频URL + 中文释义（accent: auto/uk/us）|
+| GET | `/api/words?q=wat&limit=30` | 本地词库模糊搜索（前端联想） |
+| GET | `/api/dicts` | 已加载词库清单 + 去重释义总词数 |
 | GET | `/audio/{file}.mp3` | 已缓存的音频文件 |
 | GET | `/api/health` | 健康检查 + 统计 |
-| GET | `/` | 内置 demo 网页 |
+| GET | `/api/asr/status` | 跟读评分模型是否可用 |
+| POST | `/api/asr/transcribe` | 语音识别 + 跟读评分（audio=base64 PCM16 16k 单声道, sample_rate, target）|
+| GET | `/` | 内置说明网页（功能介绍 / 接口说明 / 在线试用）|
 
 ## 3. 扩充 / 更新词库
 
