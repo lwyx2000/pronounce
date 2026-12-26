@@ -1,0 +1,32 @@
+# 单句发音评分服务：torch + OpenPronounce（音素级）。
+# 与主服务 Dockerfile 分开：这个镜像 ~1.5GB、内存常驻 1.8GB，不该拖慢单词发音服务。
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# espeak-ng：非英语词表的音素化；libsndfile/ffmpeg：音频解码
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends espeak-ng libsndfile1 ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements-score.txt .
+# fastdtw 只有 sdist，需要 numpy 先在环境里，所以关掉构建隔离
+RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install -r requirements-score.txt -i https://mirrors.aliyun.com/pypi/simple/ \
+    && pip install --no-build-isolation fastdtw -i https://mirrors.aliyun.com/pypi/simple/ \
+    && pip install --no-deps openpronounce -i https://mirrors.aliyun.com/pypi/simple/
+
+COPY score_svc ./score_svc
+
+# huggingface.co 直连不通，走镜像；模型与缓存挂 volume，重建镜像不重下
+ENV HF_ENDPOINT=https://hf-mirror.com \
+    HF_HOME=/data/hf \
+    OPENPRONOUNCE_CACHE_DIR=/data/openpron \
+    OMP_NUM_THREADS=8
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "python -m score_svc.fetch_models && uvicorn score_svc.server:app --host 0.0.0.0 --port 8000"]

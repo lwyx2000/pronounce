@@ -1,0 +1,35 @@
+# 单句发音评分服务（正式部署，独立 compose 项目）。
+#   服务器上：cd ~/openpron && docker compose -f docker-compose.yml up -d
+#
+# 用已验证的 openpron-score:dev 镜像（torch + OpenPronounce 环境已装好），
+# 绑定挂载现有模型缓存与代码，避免重新 build（此机拉 PyPI 仅 ~100KB/s）。
+# 容器监听 8100，宿主映射 8103，nginx 用 /wsc/ 前缀反代到 8103。
+services:
+  score:
+    image: openpron-score:dev
+    container_name: pronounce-score
+    working_dir: /work
+    command: python -m uvicorn score_svc.server:app --host 0.0.0.0 --port 8100
+    ports:
+      - "8103:8100"
+    environment:
+      HF_ENDPOINT: https://hf-mirror.com
+      OPENPRONOUNCE_CACHE_DIR: /root/.cache/openpron
+      OMP_NUM_THREADS: "8"
+    volumes:
+      - /home/sos/openpron/cache:/root/.cache
+      - /home/sos/openpron/work:/work
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8100/api/score/status',timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 90s
+
+# 这台机 docker 网段几乎占满，指定一个空闲 subnet 避免建网失败
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.90.0.0/24

@@ -25,3 +25,6 @@ __pycache__/
 
 # Local audio backup (mirror of the docker volume, never commit)
 audio_backup/
+
+# Large local lexicon source JSON (data already imported into MySQL)
+pronounce_svc/dicts/0_EnglishVault.json

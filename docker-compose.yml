@@ -6,6 +6,17 @@ services:
       - "8099:8000"
     volumes:
       - pronounce_data:/data
+      - /mnt/mydatab/pronounce_media:/data/media
+    environment:
+      MYSQL_HOST: ${MYSQL_HOST:-172.17.0.1}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_USER: ${MYSQL_USER:-root}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-qwe123}
+      MYSQL_DB: ${MYSQL_DB:-pronounce_svc}
+      REDIS_HOST: ${REDIS_HOST:-172.17.0.1}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PREFIX: ${REDIS_PREFIX:-psvc:}
+      MEDIA_DIR: /data/media
     restart: unless-stopped
 
 volumes:

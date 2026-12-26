@@ -1,30 +1,84 @@
 """单词发音接口服务（FastAPI）。
 
 路由：
-  GET /                     内置轻量 demo/说明网页（功能介绍 + 接口说明 + 发音试用）
-  GET /api/pronounce        查词：音标 + 音频URL + 中文释义（服务端按需拉取并缓存）
-  GET /api/words?q=         在本地中文词库里模糊搜索（给前端做联想）
-  GET /api/dicts            返回已加载的词典文件清单
-  GET /audio/{file}         返回已缓存的 mp3
-  GET /api/health           健康检查 + 统计
-  GET /api/asr/status       ASR 模型是否可用（跟读评分）
-  POST /api/asr/transcribe  语音识别 + 跟读评分（PCM16 base64 + target）
+  GET /                         内置轻量 demo/说明网页（功能介绍 + 接口说明 + 发音试用）
+  GET /api/pronounce            查词：双音标 + 双音URL + 插画 + 例句朗读 + 中文释义
+  GET /api/words?q=             词库模糊搜索（Redis 前缀索引，给前端做联想）
+  GET /api/dicts                词库清单
+  GET /api/dicts/{name}/entries 按词库分页取词/短语（区分 entry_type）
+  GET /media/{path}             媒体静态文件（音频 / 插画 / 例句音频）
+  GET /audio/{file}             兼容旧路由：按文件名反查媒体相对路径
+  GET /api/health               健康检查 + 统计
+  GET /api/asr/status           ASR 模型是否可用（跟读评分）
+  POST /api/asr/transcribe      语音识别 + 跟读评分（PCM16 base64 + target）
 
 作为共用模块，也可被其他项目 import 后自行挂载 ``app``。
 """
 import os
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, Query, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import asr as asr_mod
-from .core import AUDIO_DIR, cached_audio_count, get_pronunciation, lookup_cache
-from .vocab import TRANSLATIONS, available_dicts, size as vocab_size
+from . import lexicon as lx
+from .core import MEDIA_DIR, cached_audio_count, get_pronunciation
 
-app = FastAPI(title="Word Pronunciation API", version="1.2.0")
+app = FastAPI(title="Word Pronunciation API", version="2.0.0")
 
+# 最近 100 次查词记录（仅内存，服务重启即清空；不影响业务数据）
+RECENT_MAX = 100
+RECENT_LOCK = threading.Lock()
+RECENT_CALLS = deque(maxlen=RECENT_MAX)
+
+
+def _audio_source(audio_url):
+    """把音频路径翻译成普通人看得懂的来源。"""
+    if not audio_url:
+        return "none"
+    u = audio_url.lower()
+    if "/youdao/" in u:
+        return "youdao"
+    if "/wordatlas/" in u:
+        return "own"
+    if "/legacy/" in u:
+        return "own"
+    return "own"
+
+
+def _record_call(word, accent, force, status, res, ms, error=None):
+    item = {
+        "time": datetime.now(timezone(timedelta(hours=8))).strftime("%H:%M:%S"),
+        "word": word,
+        "status": status,
+        "ms": round(ms, 1),
+        "source": _audio_source(res.get("audio_url")) if res else "error",
+        "request": "/api/pronounce?word=" + word
+                   + "&accent=" + accent
+                   + ("&force=true" if force is True else ""),
+        "response": res,
+        "error": error,
+    }
+    with RECENT_LOCK:
+        RECENT_CALLS.append(item)
+
+
+@app.get("/api/recent")
+def recent_calls():
+    with RECENT_LOCK:
+        items = list(reversed(RECENT_CALLS))
+    return {"items": items, "max": RECENT_MAX}
+
+# 启动时把 MySQL 词库全量加载到 Redis（失败时自动降级，服务仍可用）
+lx.init()
 # 启动时预热 ASR 模型（失败不影响服务启动，仅让 /api/asr/status 报不可用）
 asr_mod.warmup()
+
+app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 
 
 @app.get("/api/health")
@@ -32,24 +86,35 @@ def health():
     return {
         "status": "ok",
         "cached_audio": cached_audio_count(),
-        "vocab_size": vocab_size(),
-        "dicts": available_dicts(),
+        "vocab_size": lx.word_count(),
+        "dicts": lx.available_dicts(),
         "asr": asr_mod.asr_available(),
+        "mysql": lx.mysql_ready(),
+        "redis": lx.redis_ready(),
     }
 
 
 @app.get("/api/dicts")
 def dicts():
-    return {"dicts": available_dicts(), "vocab_size": vocab_size()}
+    return {"dicts": lx.available_dicts(), "vocab_size": lx.word_count()}
 
 
 @app.get("/api/pronounce")
-def pronounce(word: str = Query(..., min_length=1), accent: str = Query("auto")):
+def pronounce(word: str = Query(..., min_length=1), accent: str = Query("auto"),
+              force: bool = Query(False)):
+    t0 = time.monotonic()
     if accent not in ("auto", "uk", "us"):
         accent = "auto"
-    res = get_pronunciation(word, prefer=accent)
+    try:
+        res = get_pronunciation(word, prefer=accent, force=force)
+    except Exception as e:  # noqa: BLE001
+        _record_call(word, accent, force, 500, None, (time.monotonic() - t0) * 1000, str(e))
+        raise
+    ms = (time.monotonic() - t0) * 1000
     if res is None:
+        _record_call(word, accent, force, 400, None, ms, "只支持英文单词或短语")
         raise HTTPException(status_code=400, detail="word required")
+    _record_call(word, accent, force, 200, res, ms)
     return res
 
 
@@ -58,19 +123,45 @@ def search(q: str = Query(""), limit: int = Query(30, ge=1, le=100)):
     q = q.strip().lower()
     if not q:
         return {"results": []}
-    results = [
-        {"word": k, "translation": v}
-        for k, v in TRANSLATIONS.items() if q in k
-    ][:limit]
-    return {"results": results}
+    return {"results": lx.search(q, limit)}
+
+
+@app.get("/api/dicts/{name}/entries")
+def dict_entries(name: str, kind: str = Query("all"), offset: int = Query(0, ge=0),
+                 limit: int = Query(50, ge=1, le=200)):
+    if kind not in ("all", "word", "phrase"):
+        kind = "all"
+    data = lx.dict_entries(name, kind, offset, limit)
+    if data is None:
+        raise HTTPException(status_code=404, detail="dict not found")
+    out = []
+    for e in data["entries"]:
+        img = lx.get_image_rel(e["image_id"]) if e["image_id"] else None
+        uk = lx.get_audio_rel(e["uk_audio_id"]) if e["uk_audio_id"] else None
+        us = lx.get_audio_rel(e["us_audio_id"]) if e["us_audio_id"] else None
+        out.append({
+            "type": e["entry_type"],
+            "id": e["entry_id"],
+            "word": e["term"],
+            "meaning": e["meaning"],
+            "uk_phonetic": e["uk_phonetic"] or None,
+            "us_phonetic": e["us_phonetic"] or None,
+            "image_url": "/media/" + img if img else None,
+            "uk_audio_url": "/media/" + uk if uk else None,
+            "us_audio_url": "/media/" + us if us else None,
+        })
+    data["entries"] = out
+    return data
 
 
 @app.get("/audio/{fname}")
 def audio(fname: str):
-    path = os.path.join(AUDIO_DIR, os.path.basename(fname))
-    if not os.path.exists(path):
-        raise HTTPException(status_code=404, detail="not cached")
-    return FileResponse(path, media_type="audio/mpeg", filename=fname)
+    rel = lx.find_audio_by_filename(fname)
+    if rel:
+        path = os.path.join(MEDIA_DIR, rel)
+        if os.path.isfile(path):
+            return FileResponse(path, media_type="audio/mpeg", filename=os.path.basename(fname))
+    raise HTTPException(status_code=404, detail="not cached")
 
 
 # ---------- 跟读评分（ASR） ----------
@@ -140,7 +231,7 @@ INDEX_HTML = """<!doctype html>
   .result{margin-top:16px;min-height:40px}
   .word{font-size:28px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:10px}
   .ph{color:var(--blue);font-size:17px;margin:5px 0}
-  .play{border:none;background:var(--soft);color:var(--green-d);border-radius:50%;width:40px;height:40px;font-size:18px;cursor:pointer}
+  .play{border:none;background:var(--soft);color:var(--green-d);border-radius:20px;min-width:40px;height:36px;padding:0 10px;font-size:13px;font-weight:800;cursor:pointer;margin:0 3px}
   .tr{color:#5a5a5a;font-size:14px;margin-top:4px;min-height:18px}
   .meta{color:#b0b0b0;font-size:12px;margin-top:8px}
   .err{color:#e05a5a;font-size:14px}
@@ -150,19 +241,43 @@ INDEX_HTML = """<!doctype html>
   th{color:#8a8a8a;font-weight:800}
   code{background:#f3f6f8;border-radius:6px;padding:2px 6px;font-size:12px;color:#c7254e}
   pre{background:#1f2430;color:#d8dee9;border-radius:12px;padding:14px;font-size:12px;overflow:auto;max-height:260px;min-height:40px;margin:12px 0 0}
-  @media(max-width:520px){.row{flex-wrap:wrap}.go{width:100%;padding:12px}}
+  .source-help{background:#fffbe9;border:1px solid #f5e6b8;border-radius:12px;padding:10px 13px;font-size:12px;color:#7a6420;line-height:1.75;margin-bottom:12px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+  .stat{background:var(--soft);border-radius:12px;padding:10px 6px;text-align:center}
+  .stat b{display:block;font-size:20px;color:var(--green-d)}
+  .stat span{font-size:11px;color:#7a8a72}
+  .filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .fchip{border:1px solid var(--line);background:#fff;border-radius:18px;padding:5px 12px;font-size:12px;cursor:pointer;color:#666;font-weight:700}
+  .fchip.on{background:var(--green);color:#fff;border-color:var(--green)}
+  .call{background:#fbfdfb;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:9px}
+  .call-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .call-time{font-size:11px;color:#a0a0a0;width:56px}
+  .call-word{font-size:18px;font-weight:900}
+  .call-tr{font-size:13px;color:#666;flex:1;min-width:70px}
+  .tag{border-radius:10px;padding:3px 9px;font-size:11px;font-weight:800;white-space:nowrap}
+  .tag.own{background:#e6f9e0;color:#3d8b12}
+  .tag.youdao{background:#fff2dc;color:#b36b00}
+  .tag.none{background:#f0f2f4;color:#888}
+  .tag.err{background:#ffeaea;color:#d64545}
+  .call-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:12px;color:#8a8a8a}
+  .call-sub .ph{font-size:13px;margin:0}
+  .detail-btn{border:none;background:none;color:var(--blue);font-size:12px;cursor:pointer;padding:0 2px;font-weight:700}
+  .call-detail{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line);font-size:12px;color:#666;word-break:break-all;line-height:1.7}
+  .call-detail pre{margin:6px 0 0;max-height:180px}
+  @media(max-width:520px){.row{flex-wrap:wrap}.go{width:100%;padding:12px}.stats{grid-template-columns:repeat(2,1fr)}.call-time{width:auto}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>🔊 单词发音共用模块</h1>
-    <p class="sub">音标 + 真人发音 + 中文释义 · 可被其它项目共用的 FastAPI 服务 / Python 库</p>
+    <p class="sub">MySQL + Redis 词库 · 英美双音 + 插画 + 例句朗读 + 跟读评分 · 可供多项目共用</p>
   </header>
 
   <div class="tabs">
     <button class="tab active" data-tab="intro" onclick="switchTab('intro')">功能介绍</button>
     <button class="tab" data-tab="api" onclick="switchTab('api')">接口使用说明</button>
+    <button class="tab" data-tab="recent" onclick="switchTab('recent')">最近调用</button>
   </div>
 
   <!-- 功能介绍 -->
@@ -170,16 +285,16 @@ INDEX_HTML = """<!doctype html>
     <div class="card">
       <h2>能做什么</h2>
       <ul class="features">
-        <li><b>离线释义 + 音标</b>：内置多套主流词库，无需联网即可返回中文释义与音标</li>
-        <li><b>真人发音</b>：音标优先 dictionaryapi.dev 原生录音，失败自动回退有道 TTS</li>
-        <li><b>音频缓存</b>：SQLite 持久化已拉取音频，断点续传，避免重复请求</li>
+        <li><b>MySQL + Redis 词库</b>：单词/短语/词库关系入库，启动时全量灌 Redis；释义与英美双音标离线可用</li>
+        <li><b>英美双音 + 插画 + 例句朗读</b>：优先开源 ElevenLabs 音频与插画，缺失时按需请求有道 TTS 并落盘</li>
+        <li><b>媒体外置</b>：音频与插画存于容器外宿主目录，库内只存相对路径，替换音源只需改外键</li>
         <li><b>跟读评分</b>：集成 ASR，可做词级发音评分（<code>/api/asr/transcribe</code>）</li>
         <li><b>可被共用</b>：<code>pip install -e .</code> 后 import 即用，或独立起服务供多项目调用</li>
       </ul>
     </div>
     <div class="card">
       <h2>内置词库 <span id="dictCount" style="font-size:12px;color:#9a9a9a;font-weight:400"></span></h2>
-      <p class="hint">自动扫描 pronounce_svc/dicts/，新增词库重启服务即生效，所有项目共用同一份释义与音标。</p>
+      <p class="hint">词库归属存于 MySQL <code>pronounce_svc</code> 库并启动加载 Redis，单词与短语复用同一底层词表。</p>
       <div id="dictGroups" class="dict-groups">词库清单加载中…</div>
     </div>
     <div class="card">
@@ -200,11 +315,13 @@ INDEX_HTML = """<!doctype html>
         <table>
           <thead><tr><th>方法</th><th>路径</th><th>参数</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td>GET</td><td><code>/api/pronounce</code></td><td>word, accent=auto</td><td>音标 + 音频URL + 中文释义；accent 取 auto/uk/us</td></tr>
-            <tr><td>GET</td><td><code>/api/words</code></td><td>q, limit=30</td><td>本地词库模糊搜索（前端联想），limit 1~100</td></tr>
-            <tr><td>GET</td><td><code>/api/dicts</code></td><td>—</td><td>已加载词库清单 + 去重释义总词数</td></tr>
-            <tr><td>GET</td><td><code>/audio/{file}</code></td><td>—</td><td>已缓存的 mp3 音频文件</td></tr>
-            <tr><td>GET</td><td><code>/api/health</code></td><td>—</td><td>健康检查 + 统计（缓存数/词数/词库/ASR）</td></tr>
+            <tr><td>GET</td><td><code>/api/pronounce</code></td><td>word, accent=auto, force=false</td><td>双音标 + 英美音频URL + 插画 + 例句朗读 + 释义；force=true 强制重拉对应口音（不覆盖旧文件）</td></tr>
+            <tr><td>GET</td><td><code>/api/words</code></td><td>q, limit=30</td><td>模糊搜索（Redis 前缀索引），limit 1~100</td></tr>
+            <tr><td>GET</td><td><code>/api/dicts</code></td><td>—</td><td>词库清单 + 单词总数</td></tr>
+            <tr><td>GET</td><td><code>/api/dicts/{name}/entries</code></td><td>kind=all|word|phrase, offset=0, limit=50</td><td>按词库分页取词/短语，返回词义、双音标与媒体URL</td></tr>
+            <tr><td>GET</td><td><code>/media/{path}</code></td><td>—</td><td>媒体静态文件（音频 / 插画 / 例句音频）</td></tr>
+            <tr><td>GET</td><td><code>/audio/{file}</code></td><td>—</td><td>兼容旧路由：按文件名反查已缓存 mp3</td></tr>
+            <tr><td>GET</td><td><code>/api/health</code></td><td>—</td><td>健康检查 + 统计（缓存数/词数/词库/ASR/MySQL/Redis）</td></tr>
             <tr><td>GET</td><td><code>/api/asr/status</code></td><td>—</td><td>跟读评分模型是否可用</td></tr>
             <tr><td>POST</td><td><code>/api/asr/transcribe</code></td><td>audio, sample_rate, target</td><td>语音识别 + 跟读评分；audio 为 base64 PCM16(16k 单声道)</td></tr>
           </tbody>
@@ -219,6 +336,7 @@ INDEX_HTML = """<!doctype html>
           <option value="/api/pronounce">/api/pronounce · 查词</option>
           <option value="/api/words">/api/words · 词库搜索</option>
           <option value="/api/dicts">/api/dicts · 词库清单</option>
+          <option value="/api/dicts/{name}/entries">/api/dicts/{name}/entries · 按词库取词</option>
           <option value="/api/health">/api/health · 健康检查</option>
           <option value="/api/asr/status">/api/asr/status · ASR 状态</option>
         </select>
@@ -230,18 +348,105 @@ INDEX_HTML = """<!doctype html>
       <pre id="apiOut">结果将显示在这里…</pre>
     </div>
   </section>
+
+  <!-- 最近调用 -->
+  <section class="panel" id="panel-recent" hidden>
+    <div class="card">
+      <h2>最近查词的情况 <span id="recentCount" style="font-size:12px;color:#9a9a9a;font-weight:400"></span></h2>
+      <div class="source-help">
+        <b>颜色怎么看：</b><br/>
+        <span class="tag own">自带音频</span> 用我们自己词库里存好的录音，直接播放；<br/>
+        <span class="tag youdao">有道合成</span> 词库里暂时没有，这次临时找有道念的，之后会存下来；<br/>
+        <span class="tag none">暂无音频</span> 没找到读音；<span class="tag err">请求失败</span> 这次查询没成功。
+      </div>
+      <div class="stats" id="recentStats"></div>
+      <div class="filters">
+        <button class="fchip on" data-f="all" onclick="setFilter('all')">全部</button>
+        <button class="fchip" data-f="own" onclick="setFilter('own')">自带音频</button>
+        <button class="fchip" data-f="youdao" onclick="setFilter('youdao')">有道合成</button>
+        <button class="fchip" data-f="other" onclick="setFilter('other')">无声 / 失败</button>
+        <button class="detail-btn" style="margin-left:auto" onclick="loadRecent()">↻ 刷新</button>
+      </div>
+      <div id="recentList">加载中…</div>
+    </div>
+  </section>
 </div>
 <script>
+var recentItems=[], recentFilter='all', recentTimer=null;
 function switchTab(name){
   document.querySelectorAll('.tab').forEach(function(b){b.classList.toggle('active',b.dataset.tab===name)});
   document.getElementById('panel-intro').hidden=(name!=='intro');
   document.getElementById('panel-api').hidden=(name!=='api');
+  document.getElementById('panel-recent').hidden=(name!=='recent');
+  if(name==='recent'){
+    loadRecent();
+    if(!recentTimer)recentTimer=setInterval(function(){if(!document.getElementById('panel-recent').hidden)loadRecent()},3000);
+  }else if(recentTimer){clearInterval(recentTimer);recentTimer=null}
 }
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function sourceTag(s){
+  if(s==='own')return '<span class="tag own">自带音频</span>';
+  if(s==='youdao')return '<span class="tag youdao">有道合成</span>';
+  if(s==='error'||s==='err')return '<span class="tag err">请求失败</span>';
+  return '<span class="tag none">暂无音频</span>';
+}
+function setFilter(f){
+  recentFilter=f;
+  document.querySelectorAll('.fchip').forEach(function(b){b.classList.toggle('on',b.dataset.f===f)});
+  renderRecent();
+}
+async function loadRecent(){
+  try{
+    var d=await (await fetch('/api/recent')).json();
+    recentItems=d.items||[];
+    renderRecent();
+  }catch(e){document.getElementById('recentList').innerHTML='<div class="err">记录加载失败</div>'}
+}
+function renderRecent(){
+  var items=recentItems;
+  var own=items.filter(function(x){return x.source==='own'}).length;
+  var yd=items.filter(function(x){return x.source==='youdao'}).length;
+  var bad=items.filter(function(x){return x.source==='error'||x.status>=400}).length;
+  var none=items.length-own-yd-bad;
+  document.getElementById('recentCount').textContent='（最近 '+items.length+' / 100 条）';
+  document.getElementById('recentStats').innerHTML=
+    '<div class="stat"><b>'+items.length+'</b><span>总查询</span></div>'+
+    '<div class="stat"><b style="color:#3d8b12">'+own+'</b><span>自带音频</span></div>'+
+    '<div class="stat"><b style="color:#b36b00">'+yd+'</b><span>有道合成</span></div>'+
+    '<div class="stat"><b style="color:#d64545">'+(bad+none)+'</b><span>无声 / 失败</span></div>';
+  var shown=items.filter(function(x){
+    if(recentFilter==='all')return true;
+    if(recentFilter==='other')return x.source==='none'||x.source==='error'||x.status>=400;
+    return x.source===recentFilter;
+  });
+  var box=document.getElementById('recentList');
+  if(!shown.length){box.innerHTML='<div class="hint" style="text-align:center;padding:20px 0">暂时没有这类记录，去「功能介绍」里查个词试试</div>';return;}
+  box.innerHTML=shown.map(function(x,i){
+    var r=x.response||{};
+    var h='<div class="call"><div class="call-top">'+
+      '<span class="call-time">'+esc(x.time)+'</span>'+
+      '<span class="call-word">'+esc(x.word)+'</span>'+
+      '<span class="call-tr">'+esc(r.translation||'—')+'</span>'+
+      sourceTag(x.source)+'</div>'+
+      '<div class="call-sub">';
+    if(r.phonetic)h+='<span class="ph">'+esc(r.phonetic)+'</span>';
+    h+='<span>'+(r.cached?'已存好的音频':'这次新取的音频')+'</span>';
+    if(r.audio_url)h+='<button class="play" data-u="'+esc(r.audio_url)+'" onclick="play(this.dataset.u)">▶ 听一下</button>';
+    h+='<span>'+(x.status===200?'成功':'失败 '+x.status)+' · '+x.ms+' 毫秒</span>';
+    h+='<button class="detail-btn" style="margin-left:auto" onclick="toggleDetail(this)">看请求和返回</button></div>';
+    h+='<div class="call-detail" hidden><div><b>请求：</b>GET '+esc(x.request)+'</div>'+
+       '<div><b>返回状态：</b>'+x.status+(x.error?' · '+esc(x.error):'')+'</div>'+
+       '<pre>'+esc(JSON.stringify(r,null,2))+'</pre></div></div>';
+    return h;
+  }).join('');
+}
+function toggleDetail(btn){var d=btn.closest('.call').querySelector('.call-detail');d.hidden=!d.hidden;btn.textContent=d.hidden?'看请求和返回':'收起'}
 
 var API_MAP={
   '/api/pronounce':{param:'word',ph:'如 hello'},
   '/api/words':{param:'q',ph:'如 wat'},
   '/api/dicts':{param:null},
+  '/api/dicts/{name}/entries':{param:'name',ph:'如 小学 / KET / 四级'},
   '/api/health':{param:null},
   '/api/asr/status':{param:null}
 };
@@ -252,9 +457,12 @@ function onApiChange(){
   if(opt.param)document.getElementById('apiParam').placeholder=opt.ph||opt.param;
 }
 async function apiTry(){
-  var url=document.getElementById('apiSel').value;
-  var opt=API_MAP[url];
-  if(opt.param)url+='?'+opt.param+'='+encodeURIComponent(document.getElementById('apiParam').value.trim());
+  var sel=document.getElementById('apiSel').value;
+  var opt=API_MAP[sel];
+  var url=sel;
+  var raw=document.getElementById('apiParam').value.trim();
+  if(sel.indexOf('{name}')>=0)url=sel.replace('{name}',encodeURIComponent(raw));
+  else if(opt.param)url=sel+'?'+opt.param+'='+encodeURIComponent(raw);
   var out=document.getElementById('apiOut');out.textContent='请求中…';
   try{
     var r=await fetch(url),t=await r.text(),pretty=t;
@@ -263,36 +471,13 @@ async function apiTry(){
   }catch(e){out.textContent='网络错误'}
 }
 
-function dictLabel(n){
-  var map={
-    'CET4_T.json':'CET-4 四级','CET6_T.json':'CET-6 六级','KaoYan_2024.json':'考研词汇',
-    'Categorized_TOEFL_Vocabulary_by_Zhanghongyan.json':'托福 TOEFL','IELTSVocabularyBible.json':'雅思 IELTS',
-    'GRE-computer-based-test.json':'GRE 机考','GRE3000_3_T.json':'GRE 3000','GMAT_3_T.json':'GMAT',
-    '4000_Essential_English_Words-meaning.json':'4000 核心词','3000_ClassRoom_English_Words.json':'3000 课堂词',
-    'Merriam_Webster_sVocabularyBuilder.json':'韦氏词根词缀','ZhongKaoHeXin.json':'中考核心词',
-    'GaoKao_3500.json':'高考 3500 词','GaoKaoZhenTiHeXinGaoPin.json':'高考真题高频',
-    'ket2021.json':'KET（剑桥）','pet-vacabulary-list-2024.json':'PET（剑桥）',
-    'Cambridge_JOIN_IN.json':'剑桥 JOIN IN','Common-Phrases-FCE-Unofficial.json':'FCE 常用短语',
-    'PETS_3.json':'公共英语三级 PETS-3','PETS3-2023.json':'PETS-3（2023）','xgn_study.json':'新概念课程词库',
-    'ChuZhongluan_2_T.json':'初中词汇（乱序）'
-  };
-  if(map[n])return map[n];
-  var m;
-  if(/PEPXiaoXue/.test(n)){m=n.match(/(\\d)_(\\d)/);return '人教PEP小学 '+(m?m[1]+'-'+m[2]:'')}
-  if(/PEP_SL_XiaoXue/.test(n)){m=n.match(/(\\d)_(\\d)/);return '人教SL小学 '+(m?m[1]+'-'+m[2]:'')}
-  if(/PEPGaoZhong/.test(n)){m=n.match(/_(\\d+)_T/);return '人教PEP高中 第'+(m?m[1]:'')+'册'}
-  if(/PEPChuZhong/.test(n))return '人教PEP初中 '+n.replace(/PEPChuZhong|_T|\\.json/g,'');
-  if(/WaiYanSheChuZhong/.test(n))return '外研社初中 '+n.replace(/WaiYanSheChuZhong|_T|\\.json/g,'');
-  return n.replace('\\.json','').replace('.json','');
-}
 function groupOf(n){
-  if(/XiaoXue/i.test(n))return '小学';
-  if(/ZhongKao|ChuZhong/.test(n))return '中考 / 初中';
-  if(/GaoKao|GaoZhong/.test(n))return '高考 / 高中';
-  if(/ket|Cambridge|FCE/i.test(n)||(/pet/i.test(n)&&!/PETS/i.test(n)))return '剑桥 KET / PET';
-  if(/CET4|CET6|KaoYan|考研/.test(n))return '四六级 / 考研';
-  if(/TOEFL|IELTS|GRE|GMAT|Merriam|4000|3000/.test(n))return '出国考试 / 进阶';
-  return '课程 / 其他';
+  if(/^(小学|初中|高中|中考|高考|新概念英语)$/.test(n))return '中小学 / 课程';
+  if(/KET|PET|FCE|PETS|托业/.test(n))return '剑桥与等级考试';
+  if(/四级|六级|大学英语|专四|专八|AB级/.test(n))return '大学英语';
+  if(/考研|研究生|考博|MBA|同等学力|专升本|成人本科|职称/.test(n))return '升学与职称';
+  if(/雅思|托福|GRE|GMAT|SAT/.test(n))return '出国考试';
+  return '专项与进阶';
 }
 async function loadDicts(){
   var box=document.getElementById('dictGroups');
@@ -301,11 +486,11 @@ async function loadDicts(){
     document.getElementById('dictCount').textContent='（'+d.dicts.length+' 套 · '+d.vocab_size.toLocaleString()+' 词）';
     var groups={};
     d.dicts.forEach(function(n){var g=groupOf(n);(groups[g]=groups[g]||[]).push(n)});
-    var order=['小学','中考 / 初中','高考 / 高中','剑桥 KET / PET','四六级 / 考研','出国考试 / 进阶','课程 / 其他'];
+    var order=['中小学 / 课程','剑桥与等级考试','大学英语','升学与职称','出国考试','专项与进阶'];
     var keys=order.filter(function(k){return groups[k]}).concat(Object.keys(groups).filter(function(k){return order.indexOf(k)<0}));
     box.innerHTML=keys.map(function(g){
       return '<div class="g-title">'+g+' · '+groups[g].length+' 套</div><div class="chips">'+
-        groups[g].map(function(n){return '<span class="chip">'+dictLabel(n)+'</span>'}).join('')+'</div>';
+        groups[g].map(function(n){return '<span class="chip">'+n+'</span>'}).join('')+'</div>';
     }).join('');
   }catch(e){box.innerHTML='<div class="err">词库清单加载失败</div>'}
 }
@@ -319,12 +504,18 @@ async function go(){
     var res=await fetch('/api/pronounce?word='+encodeURIComponent(w));
     var d=await res.json();
     if(!res.ok){r.innerHTML='<div class="err">'+(d.detail||'查询失败')+'</div>';return;}
-    var html='<div class="word">'+d.word;
-    if(d.audio_url){html+=' <button class="play" data-u="'+d.audio_url+'" onclick="play(this.dataset.u)">▶</button>';}
+    var html='';
+    if(d.image_url){html+='<div style="text-align:center;margin-bottom:8px"><img src="'+d.image_url+'" style="width:110px;height:110px;object-fit:cover;border-radius:14px"/></div>';}
+    html+='<div class="word">'+d.word;
+    if(d.uk_audio_url){html+=' <button class="play" data-u="'+d.uk_audio_url+'" onclick="play(this.dataset.u)" title="英音">UK</button>';}
+    if(d.us_audio_url){html+=' <button class="play" data-u="'+d.us_audio_url+'" onclick="play(this.dataset.u)" title="美音">US</button>';}
     html+='</div>';
-    if(d.phonetic){html+='<div class="ph">'+d.phonetic+(d.accent?(' · '+d.accent.toUpperCase()):'')+'</div>';}
+    if(d.uk_phonetic||d.us_phonetic){html+='<div class="ph">英 '+(d.uk_phonetic||'—')+' · 美 '+(d.us_phonetic||'—')+'</div>';}
     if(d.translation){html+='<div class="tr">'+d.translation+'</div>';}
     else{html+='<div class="tr" style="color:#aaa">（词库暂无中文释义）</div>';}
+    if(d.example_audio_url||d.example2_audio_url){html+='<div style="text-align:center;margin-top:8px">'+
+      (d.example_audio_url?'<button class="play" data-u="'+d.example_audio_url+'" onclick="play(this.dataset.u)" title="例句朗读">例句 1</button> ':'')+
+      (d.example2_audio_url?'<button class="play" data-u="'+d.example2_audio_url+'" onclick="play(this.dataset.u)" title="第二例句朗读">例句 2</button>':'')+'</div>';}
     html+='<div class="meta">'+(d.cached?'已缓存':'实时拉取')+(d.audio_url?' · 音频已就绪':' · 暂无音频')+'</div>';
     r.innerHTML=html;
   }catch(e){r.innerHTML='<div class="err">网络错误</div>'}

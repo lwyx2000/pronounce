@@ -3,3 +3,5 @@ uvicorn[standard]
 requests
 sherpa-onnx>=1.13,<3
 soundfile
+pymysql
+redis
