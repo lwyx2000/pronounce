@@ -4,9 +4,12 @@
 媒体文件全部在容器外宿主目录，bind mount 到 /data/media，数据库只存相对路径。
 
 - 音标：优先 word 表的 uk_phonetic / us_phonetic，缺失时回退内置词库 PHONETICS。
-- 音频：优先开源 word-atlas 的英/美音（无法区分时 uk_audio_id 与 us_audio_id 指向同一条发音记录）；
-        无覆盖时请求有道 TTS（type=2 英音 / type=1 美音），落盘到宿主目录并登记发音表，
-        下次有自有音频时只需替换 word 表外键，无需改代码。
+- 音频按口音三级优先（由 word 表 uk_audio_id / us_audio_id 外键体现，导入见
+        scripts/import_openlearner_audio.py）：
+        1. open-learner-dict v1.1.0 离线双音（source='openlearner'，openlearner/audio/{uk,us}/）
+        2. word-atlas 开源音频（wordatlas/audio/{uk,us}/，无法区分口音时两外键指向同一条记录）
+        3. 有道 TTS（type=2 英音 / type=1 美音），请求即落盘并登记发音表，下次补到自有音频时
+           只需替换 word 表外键，无需改代码。
 - 释义：word 表 meaning（启动加载 Redis），兼容回退内置 vocab.TRANSLATIONS。
 
 对外主入口：``get_pronunciation(word, prefer, force)``。

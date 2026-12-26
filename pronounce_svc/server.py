@@ -43,9 +43,7 @@ def _audio_source(audio_url):
     u = audio_url.lower()
     if "/youdao/" in u:
         return "youdao"
-    if "/wordatlas/" in u:
-        return "own"
-    if "/legacy/" in u:
+    if "/openlearner/" in u or "/wordatlas/" in u or "/legacy/" in u:
         return "own"
     return "own"
 
@@ -355,9 +353,10 @@ INDEX_HTML = """<!doctype html>
       <h2>最近查词的情况 <span id="recentCount" style="font-size:12px;color:#9a9a9a;font-weight:400"></span></h2>
       <div class="source-help">
         <b>颜色怎么看：</b><br/>
-        <span class="tag own">自带音频</span> 用我们自己词库里存好的录音，直接播放；<br/>
-        <span class="tag youdao">有道合成</span> 词库里暂时没有，这次临时找有道念的，之后会存下来；<br/>
-        <span class="tag none">暂无音频</span> 没找到读音；<span class="tag err">请求失败</span> 这次查询没成功。
+        <span class="tag own">自带音频</span> 词库里已存好的离线音频，直接播放（先用 open-learner-dict，没有再用 word-atlas）；<br/>
+        <span class="tag youdao">有道合成</span> 前两种都没有时，这次临时找有道念的，之后会存下来；<br/>
+        <span class="tag none">暂无音频</span> 没找到读音；<span class="tag err">请求失败</span> 这次查询没成功。<br/>
+        <span style="font-size:11px;opacity:.75">离线音频来源：open-learner-dict v1.1.0（CC BY-SA 4.0）、word-atlas。</span>
       </div>
       <div class="stats" id="recentStats"></div>
       <div class="filters">
