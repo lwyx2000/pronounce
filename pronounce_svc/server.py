@@ -122,6 +122,7 @@ def pronounce(word: str = Query(..., min_length=1), accent: str = Query("auto"),
 
 # ---------- 例句 / 短语发音（按难度档位） ----------
 BANDS = ["入门", "初中", "高中", "四级", "六级", "进阶"]
+CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"]
 SOURCES = ["wordatlas", "openlearner", "idiom"]
 
 
@@ -145,6 +146,9 @@ def _example_payload(e, accent="auto"):
         "example_zh": e.get("example_zh") or None,
         "band": e.get("band"),
         "band_rank": e.get("band_rank"),
+        "cefr": e.get("cefr") or None,
+        "cefr_rank": e.get("cefr_rank") or 0,
+        "cefr_source": e.get("cefr_source") or None,
         "audio_url": audio_url,
         "uk_audio_url": f"/media/{uk}" if uk else None,
         "us_audio_url": f"/media/{us}" if us else None,
@@ -155,6 +159,7 @@ def _example_payload(e, accent="auto"):
 def examples_index():
     return {
         "bands": BANDS,
+        "cefr_levels": CEFR_LEVELS,
         "sources": SOURCES,
         "total": lx.example_count(),
         "index": lx.examples_index(),
@@ -167,14 +172,20 @@ def examples_stats():
 
 
 @app.get("/api/examples")
-def examples_list(band: str = Query(""), source: str = Query(""), kind: str = Query(""),
-                  min_rank: int = Query(1, ge=1, le=6), max_rank: int = Query(6, ge=1, le=6),
+def examples_list(band: str = Query(""), cefr: str = Query(""), source: str = Query(""),
+                  kind: str = Query(""), min_rank: int = Query(1, ge=1, le=6),
+                  max_rank: int = Query(6, ge=1, le=6),
+                  min_cefr_rank: int = Query(1, ge=1, le=6),
+                  max_cefr_rank: int = Query(6, ge=1, le=6),
                   offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
     bands = {b.strip() for b in band.split(",") if b.strip()} or None
+    cefrs = {c.strip().upper() for c in cefr.split(",") if c.strip()} or None
     sources = {s.strip() for s in source.split(",") if s.strip()} or None
     kinds = {k.strip() for k in kind.split(",") if k.strip()} or None
     total, rows = lx.list_examples(bands=bands, sources=sources, kinds=kinds,
                                    min_rank=min_rank, max_rank=max_rank,
+                                   cefrs=cefrs, min_cefr_rank=min_cefr_rank,
+                                   max_cefr_rank=max_cefr_rank,
                                    offset=offset, limit=limit)
     return {"total": total, "offset": offset, "limit": limit,
             "items": [_example_payload(e) for e in rows]}
@@ -388,9 +399,9 @@ INDEX_HTML = """<!doctype html>
           <thead><tr><th>方法</th><th>路径</th><th>参数</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td>GET</td><td><code>/api/pronounce</code></td><td>word, accent=auto, force=false</td><td>双音标 + 英美音频URL + 插画 + 例句朗读 + 释义；force=true 强制重拉对应口音（不覆盖旧文件）</td></tr>
-            <tr><td>GET</td><td><code>/api/examples/index</code></td><td>—</td><td>全部例句/短语 pk 与国内档位（入门/初中/高中/四级/六级/进阶）映射，前端缓存后按难度自选</td></tr>
-            <tr><td>GET</td><td><code>/api/examples/stats</code></td><td>—</td><td>各难度档位、来源、类型分布统计</td></tr>
-            <tr><td>GET</td><td><code>/api/examples</code></td><td>band, source, kind, min_rank=1, max_rank=6, offset=0, limit=50</td><td>按国内档位分页取例句/短语（含发音URL与中英文本），limit 上限 500</td></tr>
+            <tr><td>GET</td><td><code>/api/examples/index</code></td><td>—</td><td>全部例句/短语 pk 与国内档位 + CEFR 映射，前端缓存后按难度自选</td></tr>
+            <tr><td>GET</td><td><code>/api/examples/stats</code></td><td>—</td><td>各难度档位、CEFR、来源、类型分布统计</td></tr>
+            <tr><td>GET</td><td><code>/api/examples</code></td><td>band, cefr, source, kind, min_rank, max_rank, min_cefr_rank, max_cefr_rank, offset, limit</td><td>按国内档位或 CEFR 分页取例句/短语（含发音URL与中英文本），limit 上限 500</td></tr>
             <tr><td>GET</td><td><code>/api/examples/{pk}</code></td><td>pk, accent=auto|uk|us</td><td>按主键返回例句/短语发音与对应文本（pk 见 /api/examples/index）</td></tr>
             <tr><td>GET</td><td><code>/api/words</code></td><td>q, limit=30</td><td>模糊搜索（Redis 前缀索引），limit 1~100</td></tr>
             <tr><td>GET</td><td><code>/api/dicts</code></td><td>—</td><td>词库清单 + 单词总数</td></tr>
@@ -527,7 +538,7 @@ var API_MAP={
   '/api/pronounce':{param:'word',ph:'如 hello'},
   '/api/examples/index':{param:null},
   '/api/examples/stats':{param:null},
-  '/api/examples':{param:'band',ph:'如 四级（可留空取全部）'},
+  '/api/examples':{param:'cefr',ph:'如 B1,B2（也可改用 band=四级）'},
   '/api/examples/{pk}':{param:'pk',ph:'如 wa:ex2:library'},
   '/api/words':{param:'q',ph:'如 wat'},
   '/api/dicts':{param:null},

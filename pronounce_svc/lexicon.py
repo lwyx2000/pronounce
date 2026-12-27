@@ -9,7 +9,7 @@
   dict(id, name, category, book_count, loaded)
   dict_entry(dict_id, entry_type=word|phrase, entry_id)
   example(pk, kind, source, text_en, text_zh, example_en, example_zh,
-          band, band_rank, uk_audio_id, us_audio_id)
+          band, band_rank, cefr, cefr_rank, cefr_source, uk_audio_id, us_audio_id)
 
 启动时从 MySQL 全量灌入 Redis（psvc: 前缀），查询优先 Redis，miss 时单条回查 MySQL 并回填。
 媒体文件全部在容器外宿主目录 /mnt/mydatab/pronounce_media，bind mount 到 /data/media，
@@ -119,7 +119,8 @@ def init():
         try:
             cur.execute(
                 "SELECT pk,kind,source,text_en,text_zh,example_en,example_zh,"
-                "band,band_rank,uk_audio_id,us_audio_id FROM example ORDER BY pk")
+                "band,band_rank,cefr,cefr_rank,cefr_source,uk_audio_id,us_audio_id "
+                "FROM example ORDER BY pk")
             _examples = [dict(x) for x in cur.fetchall()]
             _examples_by_pk = {e["pk"]: e for e in _examples}
         except Exception as e:  # noqa: BLE001
@@ -200,6 +201,8 @@ def init():
                     "text_en": e["text_en"] or "", "text_zh": e["text_zh"] or "",
                     "example_en": e["example_en"] or "", "example_zh": e["example_zh"] or "",
                     "band": e["band"] or "", "band_rank": e["band_rank"] or 0,
+                    "cefr": e.get("cefr") or "", "cefr_rank": e.get("cefr_rank") or 0,
+                    "cefr_source": e.get("cefr_source") or "",
                     "uk_audio_id": e["uk_audio_id"] or 0, "us_audio_id": e["us_audio_id"] or 0,
                 })
                 if len(pipe) >= 3000:
@@ -591,6 +594,8 @@ def get_example(pk):
                     "text_en": h.get("text_en") or "", "text_zh": h.get("text_zh") or "",
                     "example_en": h.get("example_en") or "", "example_zh": h.get("example_zh") or "",
                     "band": h.get("band") or "", "band_rank": int(h.get("band_rank") or 0),
+                    "cefr": h.get("cefr") or "", "cefr_rank": int(h.get("cefr_rank") or 0),
+                    "cefr_source": h.get("cefr_source") or "",
                     "uk_audio_id": int(h.get("uk_audio_id") or 0),
                     "us_audio_id": int(h.get("us_audio_id") or 0),
                 }
@@ -615,17 +620,21 @@ def examples_index():
     """全量 pk -> 难度元信息映射（供前端一次缓存，按难度自选）。"""
     return {
         e["pk"]: {"band": e["band"], "rank": e["band_rank"],
+                  "cefr": e.get("cefr") or "", "cefr_rank": e.get("cefr_rank") or 0,
                   "source": e["source"], "kind": e["kind"]}
         for e in _examples
     }
 
 
 def list_examples(bands=None, sources=None, kinds=None, min_rank=None,
-                  max_rank=None, offset=0, limit=100):
-    """按国内难度档位/来源/类型过滤分页，返回 (total, rows)。"""
+                  max_rank=None, cefrs=None, min_cefr_rank=None, max_cefr_rank=None,
+                  offset=0, limit=100):
+    """按国内档位 / CEFR / 来源 / 类型过滤分页，返回 (total, rows)。"""
     out = []
     for e in _examples:
         if bands and e["band"] not in bands:
+            continue
+        if cefrs and (e.get("cefr") or "") not in cefrs:
             continue
         if sources and e["source"] not in sources:
             continue
@@ -635,15 +644,24 @@ def list_examples(bands=None, sources=None, kinds=None, min_rank=None,
             continue
         if max_rank is not None and (e["band_rank"] or 0) > max_rank:
             continue
+        if min_cefr_rank is not None and (e.get("cefr_rank") or 0) < min_cefr_rank:
+            continue
+        if max_cefr_rank is not None and (e.get("cefr_rank") or 0) > max_cefr_rank:
+            continue
         out.append(e)
     return len(out), out[offset:offset + limit]
 
 
 def examples_stats():
-    by_band, by_source, by_kind = {}, {}, {}
+    by_band, by_cefr, by_source, by_kind, by_cefr_source = {}, {}, {}, {}, {}
     for e in _examples:
         by_band[e["band"]] = by_band.get(e["band"], 0) + 1
+        c = e.get("cefr") or "未知"
+        by_cefr[c] = by_cefr.get(c, 0) + 1
+        s = e.get("cefr_source") or "unknown"
+        by_cefr_source[s] = by_cefr_source.get(s, 0) + 1
         by_source[e["source"]] = by_source.get(e["source"], 0) + 1
         by_kind[e["kind"]] = by_kind.get(e["kind"], 0) + 1
-    return {"total": len(_examples), "by_band": by_band,
-            "by_source": by_source, "by_kind": by_kind}
+    return {"total": len(_examples), "by_band": by_band, "by_cefr": by_cefr,
+            "by_cefr_source": by_cefr_source, "by_source": by_source,
+            "by_kind": by_kind}
