@@ -119,7 +119,7 @@ def init():
         try:
             cur.execute(
                 "SELECT pk,kind,source,text_en,text_zh,example_en,example_zh,"
-                "band,band_rank,cefr,cefr_rank,cefr_source,uk_audio_id,us_audio_id "
+                "band,band_rank,cefr,cefr_rank,cefr_source,headword_cefr,uk_audio_id,us_audio_id "
                 "FROM example ORDER BY pk")
             _examples = [dict(x) for x in cur.fetchall()]
             _examples_by_pk = {e["pk"]: e for e in _examples}
@@ -203,6 +203,7 @@ def init():
                     "band": e["band"] or "", "band_rank": e["band_rank"] or 0,
                     "cefr": e.get("cefr") or "", "cefr_rank": e.get("cefr_rank") or 0,
                     "cefr_source": e.get("cefr_source") or "",
+                    "headword_cefr": e.get("headword_cefr") or "",
                     "uk_audio_id": e["uk_audio_id"] or 0, "us_audio_id": e["us_audio_id"] or 0,
                 })
                 if len(pipe) >= 3000:
@@ -596,6 +597,7 @@ def get_example(pk):
                     "band": h.get("band") or "", "band_rank": int(h.get("band_rank") or 0),
                     "cefr": h.get("cefr") or "", "cefr_rank": int(h.get("cefr_rank") or 0),
                     "cefr_source": h.get("cefr_source") or "",
+                    "headword_cefr": h.get("headword_cefr") or "",
                     "uk_audio_id": int(h.get("uk_audio_id") or 0),
                     "us_audio_id": int(h.get("us_audio_id") or 0),
                 }

@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS example (
   cefr VARCHAR(4) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   cefr_rank TINYINT UNSIGNED NOT NULL DEFAULT 0,
   cefr_source VARCHAR(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  headword_cefr VARCHAR(4) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   uk_audio_id INT UNSIGNED DEFAULT NULL,
   us_audio_id INT UNSIGNED DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -109,9 +110,16 @@ def main():
             cur.execute("ALTER TABLE example ADD COLUMN cefr VARCHAR(4) NOT NULL DEFAULT '' "
                         "AFTER band_rank, ADD COLUMN cefr_rank TINYINT UNSIGNED NOT NULL DEFAULT 0 "
                         "AFTER cefr, ADD COLUMN cefr_source VARCHAR(16) NOT NULL DEFAULT '' "
-                        "AFTER cefr_rank, ADD KEY idx_cefr (cefr_rank, cefr)")
+                        "AFTER cefr_rank, ADD COLUMN headword_cefr VARCHAR(4) NOT NULL DEFAULT '' "
+                        "AFTER cefr_source, ADD KEY idx_cefr (cefr_rank, cefr)")
             conn.commit()
-            print("[migrate] added cefr / cefr_rank / cefr_source", flush=True)
+            print("[migrate] added cefr / cefr_rank / cefr_source / headword_cefr", flush=True)
+        cur.execute("SHOW COLUMNS FROM example LIKE 'headword_cefr'")
+        if not cur.fetchone():
+            cur.execute("ALTER TABLE example ADD COLUMN headword_cefr VARCHAR(4) NOT NULL DEFAULT '' "
+                        "AFTER cefr_source")
+            conn.commit()
+            print("[migrate] added headword_cefr", flush=True)
         conn.commit()
         cur.execute("SELECT id, rel_path FROM audio")
         by_rel = {a["rel_path"]: a["id"] for a in cur.fetchall()}
@@ -141,16 +149,17 @@ def main():
                          r["text_en"], r["text_zh"] or None,
                          r["example_en"] or None, r["example_zh"] or None,
                          band, BAND_RANK[band], cefr, r.get("cefr_rank") or 0,
-                         r.get("cefr_source") or "", uk_id, us_id))
+                         r.get("cefr_source") or "", r.get("headword_cefr") or "", uk_id, us_id))
         sql = """INSERT INTO example
             (pk,kind,source,text_en,text_zh,example_en,example_zh,band,band_rank,
-             cefr,cefr_rank,cefr_source,uk_audio_id,us_audio_id)
-            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+             cefr,cefr_rank,cefr_source,headword_cefr,uk_audio_id,us_audio_id)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON DUPLICATE KEY UPDATE kind=VALUES(kind),source=VALUES(source),
               text_en=VALUES(text_en),text_zh=VALUES(text_zh),
               example_en=VALUES(example_en),example_zh=VALUES(example_zh),
               band=VALUES(band),band_rank=VALUES(band_rank),
               cefr=VALUES(cefr),cefr_rank=VALUES(cefr_rank),cefr_source=VALUES(cefr_source),
+              headword_cefr=VALUES(headword_cefr),
               uk_audio_id=VALUES(uk_audio_id),us_audio_id=VALUES(us_audio_id)"""
         for i in range(0, len(data), 500):
             cur.executemany(sql, data[i:i + 500])

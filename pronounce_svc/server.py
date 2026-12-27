@@ -149,6 +149,7 @@ def _example_payload(e, accent="auto"):
         "cefr": e.get("cefr") or None,
         "cefr_rank": e.get("cefr_rank") or 0,
         "cefr_source": e.get("cefr_source") or None,
+        "headword_cefr": e.get("headword_cefr") or None,
         "audio_url": audio_url,
         "uk_audio_url": f"/media/{uk}" if uk else None,
         "us_audio_url": f"/media/{us}" if us else None,
