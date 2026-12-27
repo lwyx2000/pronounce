@@ -8,11 +8,14 @@
   image(id, rel_path, source)
   dict(id, name, category, book_count, loaded)
   dict_entry(dict_id, entry_type=word|phrase, entry_id)
+  example(pk, kind, source, text_en, text_zh, example_en, example_zh,
+          band, band_rank, uk_audio_id, us_audio_id)
 
 启动时从 MySQL 全量灌入 Redis（psvc: 前缀），查询优先 Redis，miss 时单条回查 MySQL 并回填。
 媒体文件全部在容器外宿主目录 /mnt/mydatab/pronounce_media，bind mount 到 /data/media，
 数据库只存相对路径（如 wordatlas/audio/uk/abandon.mp3、wordatlas/img/abandon.webp）。
 """
+import json
 import os
 import time
 
@@ -37,6 +40,8 @@ _ready = False
 _mysql_ready = False
 _redis_ready = False
 _word_count = 0
+_examples = []          # 全量例句元数据缓存（pk -> band/source/kind/音频外键）
+_examples_by_pk = {}
 
 
 def _redis():
@@ -104,13 +109,22 @@ def _row_to_word(r):
 
 def init():
     """启动加载：MySQL → Redis 全量同步 + 一致性校验。"""
-    global _ready, _mysql_ready, _redis_ready, _word_count
+    global _ready, _mysql_ready, _redis_ready, _word_count, _examples, _examples_by_pk
     t0 = time.time()
     try:
         conn = _mysql()
         cur = conn.cursor()
         cur.execute("SELECT COUNT(*) AS n FROM word")
         _word_count = cur.fetchone()["n"]
+        try:
+            cur.execute(
+                "SELECT pk,kind,source,text_en,text_zh,example_en,example_zh,"
+                "band,band_rank,uk_audio_id,us_audio_id FROM example ORDER BY pk")
+            _examples = [dict(x) for x in cur.fetchall()]
+            _examples_by_pk = {e["pk"]: e for e in _examples}
+        except Exception as e:  # noqa: BLE001
+            print("[lexicon] example table unavailable:", e, flush=True)
+            _examples, _examples_by_pk = [], {}
         conn.close()
         _mysql_ready = True
     except Exception as e:  # noqa: BLE001
@@ -133,7 +147,8 @@ def init():
         try:
             # 幂等清理旧前缀键，避免重导后残留
             for pat in (f"{PREFIX}w:*", f"{PREFIX}audio:*", f"{PREFIX}image:*",
-                        f"{PREFIX}dict:*", f"{PREFIX}pfx:*", f"{PREFIX}dicts", f"{PREFIX}meta:*"):
+                        f"{PREFIX}dict:*", f"{PREFIX}pfx:*", f"{PREFIX}dicts", f"{PREFIX}meta:*",
+                        f"{PREFIX}ex:*"):
                 p = r.pipeline(transaction=False)
                 for k in r.scan_iter(match=pat, count=2000):
                     p.delete(k)
@@ -175,14 +190,33 @@ def init():
                     pipe = r.pipeline(transaction=False)
             pipe.set(f"{PREFIX}meta:word_count", n)
             pipe.execute()
+
+            # 例句/短语音频（example 表）：按 pk 存 Hash
+            ex_rows = _examples
+            pipe = r.pipeline(transaction=False)
+            for e in ex_rows:
+                pipe.hset(f"{PREFIX}ex:{e['pk']}", mapping={
+                    "pk": e["pk"], "kind": e["kind"] or "", "source": e["source"] or "",
+                    "text_en": e["text_en"] or "", "text_zh": e["text_zh"] or "",
+                    "example_en": e["example_en"] or "", "example_zh": e["example_zh"] or "",
+                    "band": e["band"] or "", "band_rank": e["band_rank"] or 0,
+                    "uk_audio_id": e["uk_audio_id"] or 0, "us_audio_id": e["us_audio_id"] or 0,
+                })
+                if len(pipe) >= 3000:
+                    pipe.execute()
+                    pipe = r.pipeline(transaction=False)
+            pipe.set(f"{PREFIX}meta:example_count", len(ex_rows))
+            pipe.execute()
             conn.close()
+            _examples = ex_rows
+            _examples_by_pk = {e["pk"]: e for e in ex_rows}
 
             # 一致性校验
             ok = (r.scard(f"{PREFIX}dicts") == len(dicts)
                   and int(r.get(f"{PREFIX}meta:word_count") or 0) == n
                   and r.exists(f"{PREFIX}w:abandon") == 1)
             _ready = ok
-            print(f"[lexicon] loaded Redis: words={n} dicts={len(dicts)} ok={ok} in {time.time()-t0:.1f}s", flush=True)
+            print(f"[lexicon] loaded Redis: words={n} dicts={len(dicts)} examples={len(ex_rows)} ok={ok} in {time.time()-t0:.1f}s", flush=True)
         except Exception as e:  # noqa: BLE001
             print("[lexicon] Redis load failed:", e, flush=True)
             _ready = False
@@ -536,3 +570,80 @@ def phonetic_of(word, accent="uk"):
         return None
     v = rec["us_phonetic"] if accent == "us" else (rec["uk_phonetic"] or rec["us_phonetic"])
     return v or None
+
+
+# ---------------- 例句 / 短语音频（example 表） ----------------
+def example_count():
+    return len(_examples_by_pk)
+
+
+def get_example(pk):
+    """按主键取单条例句/短语（Redis Hash 优先，miss 回查 MySQL）。"""
+    pk = (pk or "").strip()
+    if not pk:
+        return None
+    if _redis_ready:
+        try:
+            h = _redis().hgetall(f"{PREFIX}ex:{pk}")
+            if h:
+                return {
+                    "pk": pk, "kind": h.get("kind") or "", "source": h.get("source") or "",
+                    "text_en": h.get("text_en") or "", "text_zh": h.get("text_zh") or "",
+                    "example_en": h.get("example_en") or "", "example_zh": h.get("example_zh") or "",
+                    "band": h.get("band") or "", "band_rank": int(h.get("band_rank") or 0),
+                    "uk_audio_id": int(h.get("uk_audio_id") or 0),
+                    "us_audio_id": int(h.get("us_audio_id") or 0),
+                }
+        except Exception as e:  # noqa: BLE001
+            print("[lexicon] Redis get_example failed:", pk, e, flush=True)
+    rec = _examples_by_pk.get(pk)
+    if rec:
+        return rec
+    try:
+        conn = _mysql()
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM example WHERE pk=%s", (pk,))
+            row = cur.fetchone()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:  # noqa: BLE001
+        print("[lexicon] MySQL get_example failed:", pk, e, flush=True)
+    return None
+
+
+def examples_index():
+    """全量 pk -> 难度元信息映射（供前端一次缓存，按难度自选）。"""
+    return {
+        e["pk"]: {"band": e["band"], "rank": e["band_rank"],
+                  "source": e["source"], "kind": e["kind"]}
+        for e in _examples
+    }
+
+
+def list_examples(bands=None, sources=None, kinds=None, min_rank=None,
+                  max_rank=None, offset=0, limit=100):
+    """按国内难度档位/来源/类型过滤分页，返回 (total, rows)。"""
+    out = []
+    for e in _examples:
+        if bands and e["band"] not in bands:
+            continue
+        if sources and e["source"] not in sources:
+            continue
+        if kinds and e["kind"] not in kinds:
+            continue
+        if min_rank is not None and (e["band_rank"] or 0) < min_rank:
+            continue
+        if max_rank is not None and (e["band_rank"] or 0) > max_rank:
+            continue
+        out.append(e)
+    return len(out), out[offset:offset + limit]
+
+
+def examples_stats():
+    by_band, by_source, by_kind = {}, {}, {}
+    for e in _examples:
+        by_band[e["band"]] = by_band.get(e["band"], 0) + 1
+        by_source[e["source"]] = by_source.get(e["source"], 0) + 1
+        by_kind[e["kind"]] = by_kind.get(e["kind"], 0) + 1
+    return {"total": len(_examples), "by_band": by_band,
+            "by_source": by_source, "by_kind": by_kind}

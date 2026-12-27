@@ -3,6 +3,10 @@
 路由：
   GET /                         内置轻量 demo/说明网页（功能介绍 + 接口说明 + 发音试用）
   GET /api/pronounce            查词：双音标 + 双音URL + 插画 + 例句朗读 + 中文释义
+  GET /api/examples/index       全量例句/短语 pk -> 国内难度档位映射（前端缓存后按需取）
+  GET /api/examples/stats       各难度档位/来源/类型分布
+  GET /api/examples             按国内难度档位分页筛选例句/短语
+  GET /api/examples/{pk}        按主键取例句/短语发音与对应文本
   GET /api/words?q=             词库模糊搜索（Redis 前缀索引，给前端做联想）
   GET /api/dicts                词库清单
   GET /api/dicts/{name}/entries 按词库分页取词/短语（区分 entry_type）
@@ -114,6 +118,76 @@ def pronounce(word: str = Query(..., min_length=1), accent: str = Query("auto"),
         raise HTTPException(status_code=400, detail="word required")
     _record_call(word, accent, force, 200, res, ms)
     return res
+
+
+# ---------- 例句 / 短语发音（按难度档位） ----------
+BANDS = ["入门", "初中", "高中", "四级", "六级", "进阶"]
+SOURCES = ["wordatlas", "openlearner", "idiom"]
+
+
+def _example_payload(e, accent="auto"):
+    """把 example 行转成前端可直接播放的接口响应。"""
+    uk = lx.get_audio_rel(e.get("uk_audio_id"))
+    us = lx.get_audio_rel(e.get("us_audio_id"))
+    if accent == "uk":
+        audio_url = f"/media/{uk}" if uk else (f"/media/{us}" if us else None)
+    elif accent == "us":
+        audio_url = f"/media/{us}" if us else (f"/media/{uk}" if uk else None)
+    else:
+        audio_url = f"/media/{uk or us}" if (uk or us) else None
+    return {
+        "pk": e["pk"],
+        "kind": e.get("kind"),
+        "source": e.get("source"),
+        "text_en": e.get("text_en"),
+        "text_zh": e.get("text_zh") or None,
+        "example_en": e.get("example_en") or None,
+        "example_zh": e.get("example_zh") or None,
+        "band": e.get("band"),
+        "band_rank": e.get("band_rank"),
+        "audio_url": audio_url,
+        "uk_audio_url": f"/media/{uk}" if uk else None,
+        "us_audio_url": f"/media/{us}" if us else None,
+    }
+
+
+@app.get("/api/examples/index")
+def examples_index():
+    return {
+        "bands": BANDS,
+        "sources": SOURCES,
+        "total": lx.example_count(),
+        "index": lx.examples_index(),
+    }
+
+
+@app.get("/api/examples/stats")
+def examples_stats():
+    return lx.examples_stats()
+
+
+@app.get("/api/examples")
+def examples_list(band: str = Query(""), source: str = Query(""), kind: str = Query(""),
+                  min_rank: int = Query(1, ge=1, le=6), max_rank: int = Query(6, ge=1, le=6),
+                  offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
+    bands = {b.strip() for b in band.split(",") if b.strip()} or None
+    sources = {s.strip() for s in source.split(",") if s.strip()} or None
+    kinds = {k.strip() for k in kind.split(",") if k.strip()} or None
+    total, rows = lx.list_examples(bands=bands, sources=sources, kinds=kinds,
+                                   min_rank=min_rank, max_rank=max_rank,
+                                   offset=offset, limit=limit)
+    return {"total": total, "offset": offset, "limit": limit,
+            "items": [_example_payload(e) for e in rows]}
+
+
+@app.get("/api/examples/{pk}")
+def example_detail(pk: str, accent: str = Query("auto")):
+    if accent not in ("auto", "uk", "us"):
+        accent = "auto"
+    e = lx.get_example(pk)
+    if not e:
+        raise HTTPException(status_code=404, detail="example not found")
+    return _example_payload(e, accent)
 
 
 @app.get("/api/words")
@@ -314,6 +388,10 @@ INDEX_HTML = """<!doctype html>
           <thead><tr><th>方法</th><th>路径</th><th>参数</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td>GET</td><td><code>/api/pronounce</code></td><td>word, accent=auto, force=false</td><td>双音标 + 英美音频URL + 插画 + 例句朗读 + 释义；force=true 强制重拉对应口音（不覆盖旧文件）</td></tr>
+            <tr><td>GET</td><td><code>/api/examples/index</code></td><td>—</td><td>全部例句/短语 pk 与国内档位（入门/初中/高中/四级/六级/进阶）映射，前端缓存后按难度自选</td></tr>
+            <tr><td>GET</td><td><code>/api/examples/stats</code></td><td>—</td><td>各难度档位、来源、类型分布统计</td></tr>
+            <tr><td>GET</td><td><code>/api/examples</code></td><td>band, source, kind, min_rank=1, max_rank=6, offset=0, limit=50</td><td>按国内档位分页取例句/短语（含发音URL与中英文本），limit 上限 500</td></tr>
+            <tr><td>GET</td><td><code>/api/examples/{pk}</code></td><td>pk, accent=auto|uk|us</td><td>按主键返回例句/短语发音与对应文本（pk 见 /api/examples/index）</td></tr>
             <tr><td>GET</td><td><code>/api/words</code></td><td>q, limit=30</td><td>模糊搜索（Redis 前缀索引），limit 1~100</td></tr>
             <tr><td>GET</td><td><code>/api/dicts</code></td><td>—</td><td>词库清单 + 单词总数</td></tr>
             <tr><td>GET</td><td><code>/api/dicts/{name}/entries</code></td><td>kind=all|word|phrase, offset=0, limit=50</td><td>按词库分页取词/短语，返回词义、双音标与媒体URL</td></tr>
@@ -332,6 +410,10 @@ INDEX_HTML = """<!doctype html>
       <div class="row" style="margin-bottom:10px">
         <select id="apiSel" onchange="onApiChange()">
           <option value="/api/pronounce">/api/pronounce · 查词</option>
+          <option value="/api/examples/index">/api/examples/index · 例句难度索引</option>
+          <option value="/api/examples/stats">/api/examples/stats · 例句分布</option>
+          <option value="/api/examples">/api/examples · 按档位取例句</option>
+          <option value="/api/examples/{pk}">/api/examples/{pk} · 按主键取发音</option>
           <option value="/api/words">/api/words · 词库搜索</option>
           <option value="/api/dicts">/api/dicts · 词库清单</option>
           <option value="/api/dicts/{name}/entries">/api/dicts/{name}/entries · 按词库取词</option>
@@ -443,6 +525,10 @@ function toggleDetail(btn){var d=btn.closest('.call').querySelector('.call-detai
 
 var API_MAP={
   '/api/pronounce':{param:'word',ph:'如 hello'},
+  '/api/examples/index':{param:null},
+  '/api/examples/stats':{param:null},
+  '/api/examples':{param:'band',ph:'如 四级（可留空取全部）'},
+  '/api/examples/{pk}':{param:'pk',ph:'如 wa:ex2:library'},
   '/api/words':{param:'q',ph:'如 wat'},
   '/api/dicts':{param:null},
   '/api/dicts/{name}/entries':{param:'name',ph:'如 小学 / KET / 四级'},
