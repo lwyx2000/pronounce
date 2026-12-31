@@ -83,6 +83,7 @@ def _hset_word(pipe, w):
         "uk_phonetic": w.get("uk_phonetic") or "",
         "us_phonetic": w.get("us_phonetic") or "",
         "meaning": w.get("meaning") or "",
+        "en_definition": w.get("en_definition") or "",
         "image_id": w.get("image_id") or 0,
         "uk_audio_id": w.get("uk_audio_id") or 0,
         "us_audio_id": w.get("us_audio_id") or 0,
@@ -98,6 +99,7 @@ def _row_to_word(r):
         "uk_phonetic": r.get("uk_phonetic") or "",
         "us_phonetic": r.get("us_phonetic") or "",
         "meaning": r.get("meaning") or "",
+        "en_definition": r.get("en_definition") or "",
         "image_id": r.get("image_id") or 0,
         "uk_audio_id": r.get("uk_audio_id") or 0,
         "us_audio_id": r.get("us_audio_id") or 0,
@@ -178,7 +180,7 @@ def init():
             pipe.execute()
 
             # 单词（Hash）+ 前两字母前缀索引（替代全 keyspace SCAN）
-            cur.execute("SELECT id,word,uk_phonetic,us_phonetic,meaning,image_id,uk_audio_id,us_audio_id,ex_audio_id,ex2_audio_id,source FROM word")
+            cur.execute("SELECT id,word,uk_phonetic,us_phonetic,meaning,en_definition,image_id,uk_audio_id,us_audio_id,ex_audio_id,ex2_audio_id,source FROM word")
             pipe = r.pipeline(transaction=False)
             n = 0
             for w in cur:
@@ -244,6 +246,7 @@ def get_word(word):
                     "uk_phonetic": h.get("uk_phonetic") or "",
                     "us_phonetic": h.get("us_phonetic") or "",
                     "meaning": h.get("meaning") or "",
+                    "en_definition": h.get("en_definition") or "",
                     "image_id": int(h.get("image_id") or 0),
                     "uk_audio_id": int(h.get("uk_audio_id") or 0),
                     "us_audio_id": int(h.get("us_audio_id") or 0),

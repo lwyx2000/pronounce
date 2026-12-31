@@ -55,6 +55,18 @@ pronounce-svc serve --host 0.0.0.0 --port 8000
 | POST | `/api/asr/transcribe` | 语音识别 + 跟读评分（audio=base64 PCM16 16k 单声道, sample_rate, target）|
 | GET | `/` | 内置说明网页（功能介绍 / 接口说明 / 在线试用）|
 
+### 英英释义（`en_definition`）
+
+`/api/pronounce` 在中文释义 `translation` 之外额外返回 `en_definition`（英文释义，无对应词条时为 `null`）。
+数据离线预生成写入 MySQL `word.en_definition` 并由 Redis 加载，按以下优先级取词：
+
+1. `eneko98/Oxford-Corpus`（`word`/`pos`/`definitions`，22,879 条）
+2. `DevangMstryls/Oxford-English-Dictionary-41K-words`（`oedict.sql`，41,131 编号）
+3. `cduica/Oxford-Dictionary-Json`（`dicts.json`，58,766 条）
+4. Wiktionary（`mhollingshead/open-dictionary`，26 万+ 词）
+
+生成脚本：`scripts/build_en_definitions.py`（输入四份原始数据 + 线上词表，输出 `word<TAB>source<TAB>en_definition`）。
+
 ## 3. 扩充 / 更新词库
 
 ```bash

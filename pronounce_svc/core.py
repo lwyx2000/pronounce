@@ -238,12 +238,14 @@ def get_pronunciation(word, prefer="auto", force=False, session=None):
 
     rec = rec or {}
     translation = rec.get("meaning") or TRANSLATIONS.get(w) or None
+    en_definition = rec.get("en_definition") or None
     img = lx.get_image_rel(rec.get("image_id"))
     return {
         "word": w,
         "phonetic": phonetic,
         "audio_url": f"/media/{rel}" if rel else None,
         "translation": translation,
+        "en_definition": en_definition,
         "cached": cached,
         "accent": actual_accent,
         "uk_phonetic": _wrap_phonetic(rec.get("uk_phonetic")),
