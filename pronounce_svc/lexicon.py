@@ -42,6 +42,7 @@ _redis_ready = False
 _word_count = 0
 _examples = []          # 全量例句元数据缓存（pk -> band/source/kind/音频外键）
 _examples_by_pk = {}
+_examples_by_audio = {}  # audio_id -> example 行（供 /api/pronounce 按例句朗读外键带出文本）
 
 
 def _redis():
@@ -111,7 +112,7 @@ def _row_to_word(r):
 
 def init():
     """启动加载：MySQL → Redis 全量同步 + 一致性校验。"""
-    global _ready, _mysql_ready, _redis_ready, _word_count, _examples, _examples_by_pk
+    global _ready, _mysql_ready, _redis_ready, _word_count, _examples, _examples_by_pk, _examples_by_audio
     t0 = time.time()
     try:
         conn = _mysql()
@@ -125,9 +126,14 @@ def init():
                 "FROM example ORDER BY pk")
             _examples = [dict(x) for x in cur.fetchall()]
             _examples_by_pk = {e["pk"]: e for e in _examples}
+            _examples_by_audio = {}
+            for e in _examples:
+                for aid in (e.get("uk_audio_id"), e.get("us_audio_id")):
+                    if aid and int(aid) not in _examples_by_audio:
+                        _examples_by_audio[int(aid)] = e
         except Exception as e:  # noqa: BLE001
             print("[lexicon] example table unavailable:", e, flush=True)
-            _examples, _examples_by_pk = [], {}
+            _examples, _examples_by_pk, _examples_by_audio = [], {}, {}
         conn.close()
         _mysql_ready = True
     except Exception as e:  # noqa: BLE001
@@ -582,6 +588,13 @@ def phonetic_of(word, accent="uk"):
 # ---------------- 例句 / 短语音频（example 表） ----------------
 def example_count():
     return len(_examples_by_pk)
+
+
+def get_example_by_audio(audio_id):
+    """按例句朗读 audio_id 取对应 example 行（启动内存映射，零查询开销）。"""
+    if not audio_id:
+        return None
+    return _examples_by_audio.get(int(audio_id))
 
 
 def get_example(pk):

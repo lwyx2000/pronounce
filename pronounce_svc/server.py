@@ -2,7 +2,7 @@
 
 路由：
   GET /                         内置轻量 demo/说明网页（功能介绍 + 接口说明 + 发音试用）
-  GET /api/pronounce            查词：双音标 + 双音URL + 插画 + 例句朗读 + 中文释义 + 英英释义
+  GET /api/pronounce            查词：双音标 + 双音URL + 插画 + 例句朗读与文本 + 中文/英英释义
   GET /api/examples/index       全量例句/短语 pk -> 国内难度档位映射（前端缓存后按需取）
   GET /api/examples/stats       各难度档位/来源/类型分布
   GET /api/examples             按国内难度档位分页筛选例句/短语
@@ -399,7 +399,7 @@ INDEX_HTML = """<!doctype html>
         <table>
           <thead><tr><th>方法</th><th>路径</th><th>参数</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td>GET</td><td><code>/api/pronounce</code></td><td>word, accent=auto, force=false</td><td>双音标 + 英美音频URL + 插画 + 例句朗读 + 中文释义 + 英英释义（en_definition）；force=true 强制重拉对应口音（不覆盖旧文件）</td></tr>
+            <tr><td>GET</td><td><code>/api/pronounce</code></td><td>word, accent=auto, force=false</td><td>双音标 + 英美音频URL + 插画 + 例句朗读URL与中英文本 + 中文释义 + 英英释义（en_definition）；force=true 强制重拉对应口音（不覆盖旧文件）</td></tr>
             <tr><td>GET</td><td><code>/api/examples/index</code></td><td>—</td><td>全部例句/短语 pk 与国内档位 + CEFR 映射，前端缓存后按难度自选</td></tr>
             <tr><td>GET</td><td><code>/api/examples/stats</code></td><td>—</td><td>各难度档位、CEFR、来源、类型分布统计</td></tr>
             <tr><td>GET</td><td><code>/api/examples</code></td><td>band, cefr, source, kind, min_rank, max_rank, min_cefr_rank, max_cefr_rank, offset, limit</td><td>按国内档位或 CEFR 分页取例句/短语（含发音URL与中英文本），limit 上限 500</td></tr>
@@ -611,9 +611,12 @@ async function go(){
     if(d.translation){html+='<div class="tr">'+d.translation+'</div>';}
     else{html+='<div class="tr" style="color:#aaa">（词库暂无中文释义）</div>';}
     if(d.en_definition){html+='<div class="tr" style="font-size:13px;color:#5a6b7c;margin-top:6px">'+d.en_definition+'</div>';}
-    if(d.example_audio_url||d.example2_audio_url){html+='<div style="text-align:center;margin-top:8px">'+
+    if(d.example_audio_url||d.example2_audio_url||d.example_en||d.example2_en){html+='<div style="text-align:center;margin-top:8px">'+
       (d.example_audio_url?'<button class="play" data-u="'+d.example_audio_url+'" onclick="play(this.dataset.u)" title="例句朗读">例句 1</button> ':'')+
       (d.example2_audio_url?'<button class="play" data-u="'+d.example2_audio_url+'" onclick="play(this.dataset.u)" title="第二例句朗读">例句 2</button>':'')+'</div>';}
+    if(d.example_en||d.example2_en){html+='<div style="margin-top:8px;font-size:13px;color:#3b4a58;line-height:1.6">'+
+      (d.example_en?'<div>1. '+d.example_en+(d.example_zh?'<br><span style="color:#889">'+d.example_zh+'</span>':'')+'</div>':'')+
+      (d.example2_en?'<div>2. '+d.example2_en+(d.example2_zh?'<br><span style="color:#889">'+d.example2_zh+'</span>':'')+'</div>':'')+'</div>';}
     html+='<div class="meta">'+(d.cached?'已缓存':'实时拉取')+(d.audio_url?' · 音频已就绪':' · 暂无音频')+'</div>';
     r.innerHTML=html;
   }catch(e){r.innerHTML='<div class="err">网络错误</div>'}

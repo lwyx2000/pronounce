@@ -67,6 +67,12 @@ pronounce-svc serve --host 0.0.0.0 --port 8000
 
 生成脚本：`scripts/build_en_definitions.py`（输入四份原始数据 + 线上词表，输出 `word<TAB>source<TAB>en_definition`）。
 
+### 例句文本
+
+`/api/pronounce` 同时按 `word.ex_audio_id` / `ex2_audio_id` 带出对应例句的中英文本
+（`example_en` / `example_zh`、`example2_en` / `example2_zh`，无例句时为 `null`），
+与 `example_audio_url` / `example2_audio_url` 一一对应；启动时建立 `audio_id → example` 内存映射，无额外查询开销。
+
 ## 3. 扩充 / 更新词库
 
 ```bash

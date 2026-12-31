@@ -240,6 +240,8 @@ def get_pronunciation(word, prefer="auto", force=False, session=None):
     translation = rec.get("meaning") or TRANSLATIONS.get(w) or None
     en_definition = rec.get("en_definition") or None
     img = lx.get_image_rel(rec.get("image_id"))
+    ex1 = lx.get_example_by_audio(rec.get("ex_audio_id")) or {}
+    ex2 = lx.get_example_by_audio(rec.get("ex2_audio_id")) or {}
     return {
         "word": w,
         "phonetic": phonetic,
@@ -255,4 +257,8 @@ def get_pronunciation(word, prefer="auto", force=False, session=None):
         "image_url": f"/media/{img}" if img else None,
         "example_audio_url": _url_of(rec.get("ex_audio_id")),
         "example2_audio_url": _url_of(rec.get("ex2_audio_id")),
+        "example_en": ex1.get("text_en") or ex1.get("example_en") or None,
+        "example_zh": ex1.get("text_zh") or ex1.get("example_zh") or None,
+        "example2_en": ex2.get("text_en") or ex2.get("example_en") or None,
+        "example2_zh": ex2.get("text_zh") or ex2.get("example_zh") or None,
     }
