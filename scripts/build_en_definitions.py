@@ -8,7 +8,11 @@ Priority (user specified):
   4. Wiktionary (mhollingshead/open-dictionary: api/<a-z>/<prefix>.json)
 
 Usage:
-  python3 build_en_definitions.py --data DIR --words words.txt --out en_definitions.tsv
+  python3 build_en_definitions.py --data DIR --words words.txt --out en_definitions.tsv \
+      [--meanings word_hexmeaning.tsv]
+
+--meanings is `word<TAB>HEX(chinese_meaning)` from MySQL; used to disambiguate
+homographs such as `me` (pronoun "我") vs `Me` (abbr. Myalgic encephalomyelitis).
 
 Output TSV: word<TAB>source<TAB>en_definition
 """
@@ -107,6 +111,16 @@ def join_parts(pos, items, limit=3):
     return f"{pos} {body}" if pos else body
 
 
+def _dedup(items):
+    seen, out = set(), []
+    for x in items:
+        t = truncate(x)
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
 def load_oxford_corpus(path):
     data = json.load(open(path, encoding="utf-8"))
     out = collections.defaultdict(list)
@@ -121,7 +135,7 @@ def load_oxford_corpus(path):
         text = join_parts(pos, row.get("definitions") or [], limit=2)
         if text and not XREF_RE.match(text):
             out[w].append(text)
-    return {w: truncate(" / ".join(v[:2])) for w, v in out.items()}
+    return {w: _dedup(v) for w, v in out.items()}
 
 
 def load_oedict_sql(path):
@@ -137,18 +151,18 @@ def load_oedict_sql(path):
                 and not meaning.startswith("symb.")
                 and (OEDICT_HEAD_RE.match(meaning) or meaning.startswith("-"))):
             out[w].append(meaning)
-    return {w: truncate(out[w][0]) for w in out}
+    return {w: _dedup(v) for w, v in out.items()}
 
 
 def load_dicts_json(path):
     data = json.load(open(path, encoding="utf-8"))
-    out = {}
+    out = collections.defaultdict(list)
     for row in data:
         w = (row.get("word") or "").strip().lower()
         d = clean(row.get("definition") or "")
-        if w and d and not XREF_RE.match(d) and w not in out:
-            out[w] = truncate(d)
-    return out
+        if w and d and not XREF_RE.match(d):
+            out[w].append(d)
+    return {w: _dedup(v)[:3] for w, v in out.items()}
 
 
 def load_wiktionary(path):
@@ -180,7 +194,29 @@ def load_wiktionary(path):
                 if len(chunks) >= 2:
                     break
             if chunks:
-                out[w] = truncate(" / ".join(chunks))
+                out.setdefault(w, []).extend(_dedup([" / ".join(chunks)]))
+    return out
+
+
+ABBR_RE = re.compile(r"^(?:abbr|symb)\.")
+ZH_ABBR_RE = re.compile(r"(?:abbr\.|缩写|简称|\(\=|（=)")
+META_RE = re.compile(
+    r"(?:alternative letter-case form of|alternative form of|plural of|"
+    r"abbreviation of|initialism of|short for|see also)", re.I
+)
+
+
+def load_meanings(path):
+    if not path:
+        return {}
+    out = {}
+    for line in open(path, encoding="utf-8"):
+        parts = line.rstrip("\n").split("\t", 1)
+        if len(parts) == 2:
+            try:
+                out[parts[0].strip().lower()] = bytes.fromhex(parts[1]).decode("utf-8")
+            except Exception:
+                pass
     return out
 
 
@@ -189,28 +225,58 @@ def main():
     ap.add_argument("--data", required=True)
     ap.add_argument("--words", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--meanings", default="")
     args = ap.parse_args()
 
     import os
     d = args.data
     ours = [x.strip().lower() for x in open(args.words, encoding="utf-8") if x.strip()]
+    zh = load_meanings(args.meanings)
     sources = [
         ("oxford_corpus", os.path.join(d, "oxford_corpus.json"), load_oxford_corpus),
         ("oedict", os.path.join(d, "oedict.sql"), load_oedict_sql),
         ("dicts_json", os.path.join(d, "dicts.json"), load_dicts_json),
         ("wiktionary", os.path.join(d, "open-dictionary.zip"), load_wiktionary),
     ]
-    merged = {}
-    stats = {}
-    for name, path, fn in sources:
+    candidates = collections.defaultdict(list)
+    for rank, (name, path, fn) in enumerate(sources):
         mapping = fn(path)
-        added = 0
         for w in ours:
-            if w not in merged and mapping.get(w):
-                merged[w] = (name, mapping[w])
-                added += 1
-        stats[name] = added
-        print(f"{name}: dict={len(mapping)} newly_filled={added} total={len(merged)}", flush=True)
+            for idx, text in enumerate(mapping.get(w, [])[:4]):
+                candidates[w].append((rank, idx, name, text))
+        print(f"{name}: dict={len(mapping)} words_with_candidates="
+              f"{sum(1 for w in ours if mapping.get(w))}", flush=True)
+
+    merged = {}
+    stats = collections.Counter()
+    for w in ours:
+        cands = candidates.get(w)
+        if not cands:
+            continue
+        zh_text = zh.get(w, "")
+        # if the Chinese meaning is an abbreviation, prefer abbr. definitions;
+        # otherwise strongly avoid abbr./symb. entries (me/it/he/us/who/cap/...).
+        zh_abbr = bool(zh_text and zh_text != "?" and ZH_ABBR_RE.search(zh_text))
+        zh_known = bool(zh_text and zh_text != "?")
+
+        def score(c):
+            rank, idx, _name, text = c
+            is_abbr = bool(ABBR_RE.match(text))
+            # only the leading sense block decides whether this is a meta cross-reference
+            is_meta = bool(META_RE.search(text.split(" / ")[0]))
+            s = rank * 100 + idx
+            if is_meta:
+                s += 20000  # Wiktionary meta cross-reference, never better than a real definition
+            if zh_known:
+                if is_abbr and not zh_abbr:
+                    s += 10000
+                elif not is_abbr and zh_abbr:
+                    s += 1000
+            return s
+
+        rank, _idx, name, text = min(cands, key=score)
+        merged[w] = (name, text)
+        stats[name] += 1
 
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         for w in ours:
@@ -218,10 +284,11 @@ def main():
                 src, text = merged[w]
                 f.write(f"{w}\t{src}\t{text}\n")
     print("written:", len(merged), "/", len(ours), "missing:", len(ours) - len(merged))
-    print("by source:", stats)
-    for w in ["abandon", "happy", "book", "run", "above", "about", "abide", "aachoo"]:
+    print("by source:", dict(stats))
+    for w in ["me", "he", "it", "us", "who", "am", "cap", "pin", "salt",
+              "aid", "happy", "abandon", "aachoo"]:
         if w in merged:
-            print("  sample", w, merged[w])
+            print("  sample", w, merged[w][0], str(merged[w][1])[:140])
 
 
 if __name__ == "__main__":
